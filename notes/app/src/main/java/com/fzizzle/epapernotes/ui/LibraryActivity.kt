@@ -1044,11 +1044,10 @@ class LibraryActivity : Activity() {
         if (opening) return
         if (changes.busy) return toast("One moment: still finishing the last change.")
         opening = true
-        prefs.lastOpened = pdf
         // No thumbnail is drawn while the document opens: waiting for the library to stop
         // left a few drawn alongside the document's first page. onResume takes it up again.
         thumbnails?.pause()
-        startActivity(Intent(this, WritingActivity::class.java).putExtra(WritingActivity.EXTRA_PATH, pdf.path))
+        openForWriting(prefs, pdf)
     }
 
     /** Android 15+ draws apps under the status bar. Keep everything below it, so the top row can be tapped. */
@@ -1092,4 +1091,9 @@ class LibraryActivity : Activity() {
         /** ".pdf", taken off a result's file name. */
         const val PDF_SUFFIX_LENGTH = 4
     }
+}
+
+internal fun Activity.openForWriting(prefs: LibraryPrefs, pdf: File) {
+    prefs.lastOpened = pdf
+    startActivity(Intent(this, WritingActivity::class.java).putExtra(WritingActivity.EXTRA_PATH, pdf.path))
 }
