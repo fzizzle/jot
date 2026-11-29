@@ -110,7 +110,7 @@ Checked directly against the cached jars and codebase before planning:
 - Updates `StrokeOutline.contentStream(stroke)`:
   - Emits `stroke.rgb()` in `"r g b rg\n"` instead of `StrokeStyle.of(stroke.kind).rgb`.
 
-- [ ] **Step 1: Failing laptop tests:**
+- [x] **Step 1: Failing laptop tests:**
   - `StrokeCodecTest`:
     - `defaultColourStillEmitsPn2OrPn3` (never `pn4` when `colour == null`).
     - `colouredStrokeEmitsPn4AndRoundTrips` (pen `#1F618D` with `widthScale = 1.5f`, highlighter `#4CE062` with `widthScale = 0.65f`).
@@ -123,10 +123,10 @@ Checked directly against the cached jars and codebase before planning:
     - `colouredStrokeSurvivesJournalRecovery` (write an `AddItems` with a `pn4` stroke to `ChangeJournal`, read back, assert `colour` and `widthScale` match).
   - `ClipboardTest`:
     - `moveResizeCopyPasteAndDuplicateKeepStrokeColour` (`Item.transformed` with `uniformScale = 1.8f`, `Clipboard.placedOn`, and `duplicateOf` all preserve `stroke.colour`).
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*StrokeCodecTest' --tests '*StrokeOutlineTest' --tests '*ItemCodecTest' --tests '*ChangeJournalTest' --tests '*ClipboardTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `StrokePresets.kt`, `Stroke.colour` / `rgb()` / `argb()`, `StrokeCodec` `pn4`, and `StrokeOutline.contentStream`.
-- [ ] **Step 4: Run** the full laptop test suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "ink: per-stroke colour, size presets, pn4 codec, and coloured stroke outlines"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*StrokeCodecTest' --tests '*StrokeOutlineTest' --tests '*ItemCodecTest' --tests '*ChangeJournalTest' --tests '*ClipboardTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `StrokePresets.kt`, `Stroke.colour` / `rgb()` / `argb()`, `StrokeCodec` `pn4`, and `StrokeOutline.contentStream`.
+- [x] **Step 4: Run** the full laptop test suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "ink: per-stroke colour, size presets, pn4 codec, and coloured stroke outlines"`
 
 ### Task 3: PDF annotations and `PageLook` verification
 

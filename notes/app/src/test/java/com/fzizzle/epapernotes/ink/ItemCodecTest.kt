@@ -8,6 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ItemCodecTest {
+    @Test fun colouredInkRoundTrips() {
+        val item = ink.copy(stroke = ink.stroke.copy(widthScale = .65f, colour = 0x1f618d))
+        assertEquals(item, ItemCodec.decode(ItemCodec.encode(item)))
+    }
+
     private val ink = InkItem("0a1b2c3d4e5f", Stroke(StrokeKind.PEN, listOf(StrokePoint(10f, 20f, 0.5f), StrokePoint(30f, 40f, 1f))))
     private val image = ImageItem("ffeeddccbbaa", Box(10f, 20f, 110.5f, 220f), 1, byteArrayOf(1, 2, 3))
 

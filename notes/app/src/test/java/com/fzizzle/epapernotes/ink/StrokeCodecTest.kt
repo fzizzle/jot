@@ -7,6 +7,39 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StrokeCodecTest {
+
+    @Test fun colouredStrokeEmitsPn4AndRoundTrips() {
+        for ((kind, scale, colour) in listOf(Triple(StrokeKind.PEN, 1.5f, 0x1f618d), Triple(StrokeKind.HIGHLIGHTER, .65f, 0x4ce062))) {
+            for (minimum in listOf(null, 1.95f)) {
+                val stroke = Stroke(kind, pen.points.take(1), scale, minimum, colour)
+                val encoded = StrokeCodec.encode(stroke)
+                assertEquals("pn4", encoded.substringBefore(' '))
+                assertEquals(stroke, StrokeCodec.decode(encoded))
+                val plain = stroke.copy(colour = null)
+                assertEquals(if (minimum == null) "pn2" else "pn3", StrokeCodec.encode(plain).substringBefore(' '))
+                assertEquals(plain, StrokeCodec.decode(StrokeCodec.encode(plain)))
+            }
+        }
+        assertNull(StrokeCodec.decode("pn1 pen 1,2,1")!!.colour)
+    }
+
+    @Test fun badHexColourInPn4IsNull() {
+        for (hex in listOf("12345", "1234567", "12345g", "-12345", "#1f618d"))
+            assertNull(StrokeCodec.decode("pn4 pen 1 1.95 $hex 1,2,1"))
+    }
+
+    @Test fun decodesRandomPn4StrokesExactlyAsReference() {
+        val random = Random(83)
+        repeat(500) {
+            val legacy = StrokeCodec.encode(pen.copy(widthScale = random.nextFloat()))
+            val colour = random.nextInt(0x1000000)
+            val encoded = legacy.split(' ', limit = 4)
+            val hex = colour.toString(16).padStart(6, '0').uppercase(Locale.ROOT)
+            assertEquals(referenceDecode(legacy)!!.copy(minWidth = 1.95f, colour = colour),
+                StrokeCodec.decode("pn4 pen ${encoded[2]} 1.950 $hex ${encoded[3]}"))
+        }
+    }
+
     private val pen = Stroke(StrokeKind.PEN, listOf(StrokePoint(10f, 20.5f, 0.25f), StrokePoint(11.126f, 21f, 1f)))
 
     @Test fun encodesPen() = assertEquals("pn2 pen 1.000 10.00,20.50,0.250 11.13,21.00,1.000", StrokeCodec.encode(pen))

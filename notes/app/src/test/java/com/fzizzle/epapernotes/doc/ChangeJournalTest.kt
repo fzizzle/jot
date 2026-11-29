@@ -19,6 +19,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ChangeJournalTest {
+    @Test fun colouredStrokeSurvivesJournalRecovery() {
+        val change = add(0, dot.copy(widthScale = 1.5f, colour = 0x1f618d))
+        journal().apply { start(base); append(change) }
+        assertEquals(listOf(change), journal().read()!!.changes)
+    }
+
     @get:Rule val tmp = TemporaryFolder()
     private val base = FileIdentity(100L, 1700000000000L, "cd".repeat(32))
     private val dot = Stroke(StrokeKind.PEN, listOf(StrokePoint(1f, 2f, 0.5f)))

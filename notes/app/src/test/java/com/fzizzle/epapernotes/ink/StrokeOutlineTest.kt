@@ -9,6 +9,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StrokeOutlineTest {
+    @Test fun colouredStrokeWritesItsRgbIntoTheContentStream() {
+        val stroke = pen(StrokePoint(1f, 2f, 1f)).copy(colour = 0xc0392b)
+        assertTrue(StrokeOutline.contentStream(stroke).startsWith("0.75 0.22 0.17 rg"))
+    }
+
     private fun pen(vararg p: StrokePoint) = Stroke(StrokeKind.PEN, p.toList())
 
     @Test fun penWidthFollowsPressure() {
