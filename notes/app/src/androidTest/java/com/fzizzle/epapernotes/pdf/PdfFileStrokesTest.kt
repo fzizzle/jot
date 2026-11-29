@@ -36,6 +36,58 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PdfFileStrokesTest {
+    @Test fun colouredPenAndHighlighterRoundTripThroughSave() {
+        val strokes = listOf(line.copy(widthScale = .65f, colour = 0x1f618d),
+            line.copy(kind = StrokeKind.HIGHLIGHTER, widthScale = 1.5f, colour = 0x4ce062))
+        val out = File(dir, "colour.pdf")
+        PdfFile.open(TestPdfs.blank(dir)).use { pdf ->
+            strokes.forEach { pdf.add(0, it) }
+            pdf.saveTo(out)
+        }
+        PdfFile.open(out).use { assertEquals(strokes, it.strokes(0).map { item -> item.stroke }) }
+        val raw = openRaw(out)
+        try {
+            val annotations = raw.findPage(0).get("Annots")
+            strokes.forEachIndexed { i, stroke ->
+                val c = annotations.get(i).get("C")
+                assertEquals(3, c.size())
+                stroke.rgb().forEachIndexed { j, channel -> assertEquals(channel, c.get(j).asFloat(), .001f) }
+            }
+        } finally {
+            raw.destroy()
+        }
+    }
+
+    @Test fun colouredPenRendersSolidInItsOwnColour() {
+        PdfFile.open(TestPdfs.blank(dir)).use { pdf ->
+            pdf.add(0, line.copy(colour = 0xc0392b))
+            val bmp = pdf.render(0, 1000)
+            val column = (0 until bmp.height).map { bmp.getPixel(400, it) }.filter { it != Color.WHITE }
+            assertTrue(column.isNotEmpty())
+            assertTrue(column.all { Color.red(it) > 160 && Color.green(it) < 80 && Color.blue(it) < 70 })
+        }
+    }
+
+    @Test fun colouredHighlighterRendersTranslucentInItsOwnColour() {
+        val file = File(dir, "colour-bar.pdf")
+        val doc = PDFDocument()
+        try {
+            doc.insertPage(-1, doc.addPage(Rect(0f, 0f, 612f, 792f), 0, doc.newDictionary(), "0 g 180 300 20 180 re f"))
+            doc.save(file.path, "")
+        } finally {
+            doc.destroy()
+        }
+        for (colour in listOf(0x4db8ff, 0xff6b9d)) PdfFile.open(file).use { pdf ->
+            pdf.add(0, line.copy(kind = StrokeKind.HIGHLIGHTER, colour = colour))
+            val bmp = pdf.render(0, 612)
+            for (shift in listOf(16, 8, 0)) {
+                val tint = ((colour shr shift) and 255) * .4f
+                assertEquals(tint + 153f, ((bmp.getPixel(220, 392) shr shift) and 255).toFloat(), 4f)
+                assertEquals(tint, ((bmp.getPixel(190, 392) shr shift) and 255).toFloat(), 4f)
+            }
+        }
+    }
+
     private val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
     private val line = Stroke(StrokeKind.PEN, (0..50).map { StrokePoint(100f + it * 4, 400f, it / 50f) })
 

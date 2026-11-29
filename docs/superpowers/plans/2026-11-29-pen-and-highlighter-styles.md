@@ -141,7 +141,7 @@ Checked directly against the cached jars and codebase before planning:
   - `drawInk` already delegates to `StrokeOutline.contentStream(stroke)`, which now writes `stroke.rgb()`.
   - `DRAWING_VERSION` stays unchanged (old strokes keep their own default colour and do not need redrawing).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Laptop tests in `PageLookTest`:
     - `allColouredPenSwatchesKeepTheirColourUnderDarkTextAsBlack`: for Blue `#1F618D`, Red `#C0392B`, Green `#1E8449`, `darkText(argb)` is unchanged (channel spread stays above `NEARLY_GREY = 40`).
     - `allHighlighterSwatchesKeepColourAndStayLegibleAtStrongestContrast`: for every swatch in `StrokePresets.HIGHLIGHTER_COLOURS`, blend 40% over white (`0.4 * c + 0.6 * 255`); assert `darkText` at `Contrast.NORMAL` keeps the colour unchanged (not turned grey) and at `Contrast.STRONGEST` the darkest channel stays `>= 100`.
@@ -149,10 +149,10 @@ Checked directly against the cached jars and codebase before planning:
     - `colouredPenAndHighlighterRoundTripThroughSave`: saves a blue Fine pen stroke and a green Bold highlighter stroke, reopens, checks `colour` and `widthScale`, and inspects the raw PDF annotation's `/C` array matches `stroke.rgb()`.
     - `colouredPenRendersSolidInItsOwnColour`: adds a red (`#C0392B`) pen stroke, renders with `pdf.render(0, 1000)` (`drawSolid`), asserts stroke pixels are strongly red (`R > 160`, `G < 80`, `B < 70`) with no grey anti-aliased rim.
     - `colouredHighlighterRendersTranslucentInItsOwnColour`: adds a blue (`#4DB8FF`) and a pink (`#FF6B9D`) highlighter stroke over a white page with a black bar, renders, asserts pixels over white carry the expected tint and the black bar underneath stays dark.
-- [ ] **Step 2: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: `PdfFileStrokesTest` fails because `ItemAnnotations.addInk` still writes `style.rgb` into the annotation's `/C` colour array instead of `stroke.rgb()`.
-- [ ] **Step 3: Update** `ItemAnnotations.addInk` to use `stroke.rgb()`.
-- [ ] **Step 4: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "pdf: write per-stroke colour to ink annotations and verify swatches against PageLook"`
+- [ ] **Step 2: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: `PdfFileStrokesTest` fails because `ItemAnnotations.addInk` still writes `style.rgb` into the annotation's `/C` colour array instead of `stroke.rgb()`. Laptop portion complete. Tablet run pending.
+- [x] **Step 3: Update** `ItemAnnotations.addInk` to use `stroke.rgb()`.
+- [ ] **Step 4: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: all pass. Laptop portion complete. Tablet run pending.
+- [x] **Step 5: Commit.** `git commit -m "pdf: write per-stroke colour to ink annotations and verify swatches against PageLook"`
 
 ### Task 4: Tool state, `PenPoints`, `PenInput` live ink, and `PageView` overlay colour
 
