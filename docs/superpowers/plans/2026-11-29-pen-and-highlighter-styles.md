@@ -226,18 +226,18 @@ Checked directly against the cached jars and codebase before planning:
   - `updateStrip()`: also updates `accentColour` on the Pen and Highlighter buttons (comparing before setting so `changed` stays accurate) and sets `contentDescription` to include the active style (e.g. `"Pen, blue, medium"`).
   - `write(...)`: reads `widthScale` and `colour` from a snapshot captured at pen-down (`strokeStyle` latched beside `strokeChoice`, so changing style mid-stroke never mixes styles) and passes them to `PenPoints.toStroke(...)`.
 
-- [ ] **Step 1: Failing tablet test** in `ReadingPrefsTest`:
+- [x] **Step 1: Failing tablet test** in `ReadingPrefsTest`:
   - `penAndHighlighterStylesPersistAndDefaultCleanly`: fresh prefs read `MEDIUM` and `null` for both; setting Bold Blue pen and Fine Pink highlighter persists across a new `ReadingPrefs` instance; resetting colour to `null` clears it back to default; garbage values in prefs fall back to `MEDIUM` and `null`.
 - [ ] **Step 2: Run** `ReadingPrefsTest` on the tablet. Expected: fails to compile.
-- [ ] **Step 3: Implement** `ReadingPrefs` properties, `StripButton.accentColour`, `StylePopup.kt`, and the `WritingActivity.kt` wiring.
-- [ ] **Step 4: Run** `ReadingPrefsTest`, the whole laptop suite, and the whole tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass.
+- [x] **Step 3: Implement** `ReadingPrefs` properties, `StripButton.accentColour`, `StylePopup.kt`, and the `WritingActivity.kt` wiring.
+- [ ] **Step 4: Run** `ReadingPrefsTest`, the whole laptop suite, and the whole tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass. Laptop portion complete. Tablet run pending.
 - [ ] **Step 5: Check by hand on the tablet** (debug build, scratch PDF):
   - **Popup & strip:** tap Highlighter from Pen -> switches with no popup; tap Highlighter again -> popup opens below it; pick Green -> popup closes, Highlighter band turns green. Tap Pen -> switches to Pen; tap Pen again -> pick Blue, then Red, then Green, then Black -> selected circle takes the active colour (and wave shows it when Highlighter is selected).
   - **Live ink & Onyx 2 px floor:** write Fine, Medium and Bold pen strokes in Black, Blue, Red and Green at light, normal and firm pressure; tap another tool so saved ink replaces live ink; check whether Fine light strokes thin noticeably and confirm Medium and Bold match. Check `STROKE_STYLE_MARKER` live colour for Yellow, Green, Blue and Pink highlighters.
   - **`PageLook` & Kaleido legibility:** view all four pen colours and all four highlighters over real black slide text with `Dark text as black` ON and OFF, and at `Contrast: Normal`, `Stronger`, and `Strongest`. Confirm blue and green pen strokes remain clearly distinct from black and all four highlighters leave text legible.
   - **End-to-end survival:** lasso-move, lasso-resize, copy/paste, duplicate, undo/redo, close and reopen the PDF (and open it on a laptop PDF viewer to verify `/AP` and `/C`), and force-stop mid-session before autosave to verify journal recovery keeps colour and size.
   - Record all Kaleido swatch findings, Onyx 2 px floor observations, and `STROKE_STYLE_MARKER` live-colour behaviour in `docs/superpowers/findings-log.md`.
-- [ ] **Step 6: Commit.** `git commit -m "writing: pen and highlighter size and colour popup, strip indicator, and saved prefs"`
+- [x] **Step 6: Commit.** `git commit -m "writing: pen and highlighter size and colour popup, strip indicator, and saved prefs"`
 
 ### Task 6: Owner checklist and records
 
