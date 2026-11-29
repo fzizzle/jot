@@ -157,3 +157,7 @@ Fix: the saved pen is now 1.2 × (0.8 + 2.4 p²) pt, so 0.96–3.84 pt. The live
 - The tablet's log buffer only holds a few minutes, so run `adb logcat -G 16M` before a session.
 - To check what an installed release build contains: pull it (`adb shell pm path …`, `adb pull`), unzip the `classes*.dex` files and look with `~/Android/Sdk/build-tools/35.0.0/dexdump -d`. Release builds keep class and method names.
 - Installing a debug build over the release build keeps the app's files, settings and All files access.
+
+## Pen and highlighter styles, 2026-11-29
+
+The laptop PageLook tests preserve the chosen pen colours at normal contrast with dark text enabled. At strongest contrast, the darkest channel of each highlight over white stays at or above 100. Panel legibility, live marker colour and live versus saved widths await the [tablet checks](../../notes/TESTING-pen-styles.md).

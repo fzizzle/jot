@@ -33,7 +33,6 @@ It should be lightweight and fast, and it should do a small set of core things v
 - Blank notebooks (lined or grid paper). The design must leave room for them, but they are not built now.
 - Partial (pixel) eraser. Stroke eraser only.
 - Copy and paste between different documents.
-- More than one pen colour or style, and more than one highlighter colour.
 - Any sync, account, cloud, or login.
 - Landscape-specific layouts. The screen may turn (section 6.2), but nothing is designed especially for landscape.
 - Support for devices other than the Note Air 6 C. Don't lock the app to it needlessly, but don't test or design for others.
@@ -116,9 +115,11 @@ Navigation:
 
 ### 6.3 Tools
 
-**Pen.** Black, pressure-sensitive line weight, a single style.
+**Pen.** Pressure-sensitive ink in black, blue, red or green.
 
-**Highlighter.** A wide, see-through stroke that never hides the text under it, in yellow. One colour only.
+**Highlighter.** A wide, see-through stroke in yellow, green, blue or pink.
+
+Tap the selected pen or highlighter again to choose Fine, Medium or Bold, or pick a colour. Picking a style closes the popup. The strip shows each tool’s colour and Jot remembers its size and colour between sessions.
 
 **Stroke eraser.** Touching any part of a stroke removes the whole stroke. This applies to pen strokes, highlighter strokes, and pasted snips. The page is drawn again, with one refresh, once the eraser rests: 0.4 s after the last erase and with button 2 let go or the pen lifted away, and 3 s after a run's first erase at the latest (owner's decision, 2026-11-12: one refresh for a run of erases, not one each).
 
@@ -195,7 +196,7 @@ The app records the file's identity (for example its size, modified time, and/or
 ## 8. Room for later (design for, don't build)
 
 - **Blank notebooks:** the page and ink model shouldn't assume every page comes from an existing PDF. A notebook could simply be a PDF of blank or lined pages that the app creates.
-- Partial eraser, more colours, cross-document paste: don't paint the code into a corner, but add no hooks or settings for them now.
+- Partial eraser and cross-document paste: don't paint the code into a corner, but add no hooks or settings for them now.
 
 ## 9. Known risk: verify first
 
@@ -227,7 +228,7 @@ These are yours to decide. Report the main choices to the owner in plain words, 
 The owner can overturn any of these:
 
 - Ink stored as PDF annotations rather than a sidecar file (the owner preferred a separate layer and was flexible).
-- Highlighter colour is yellow.
+- Both tools start at Medium. The pen starts black and the highlighter starts yellow.
 - Lasso select also picks up pasted snips, not just strokes.
 - The "last page" position is kept in app-private storage.
 - The conflict copy naming format.

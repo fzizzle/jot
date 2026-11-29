@@ -43,8 +43,8 @@ I wanted a note-taking app that was fast and focused. I also needed it to work w
 
 - **Library:** your folders as a thumbnail grid. Rename, move, delete and make folders. Changes made outside the app show up by themselves. Works from the SD card.
 - **Search:** a magnifier in the top row finds PDFs anywhere in the library by the words of their name.
-- **Pen:** fast, pressure-sensitive black ink.
-- **Highlighter:** see-through yellow.
+- **Pen** writes pressure-sensitive strokes in black, blue, red or green.
+- **Highlighter** marks text in translucent yellow, green, blue or pink. Tap either selected tool again to choose its colour or size (Fine, Medium or Bold). Jot remembers each tool’s choices.
 - **Eraser:** removes a whole stroke.
 - **Lasso:** move, resize, copy, paste and delete handwriting.
 - **Snip:** copy part of a page as a picture and paste it on another page.
@@ -61,7 +61,7 @@ Handwriting is saved as standard PDF annotations, so any PDF viewer shows it. Th
 
 ## Not in the first version
 
-Blank notebooks, the partial eraser, copy and paste between documents, extra pen colours, and built-in sync.
+Blank notebooks, the partial eraser, copy and paste between documents, and built-in sync.
 
 ## Tech
 

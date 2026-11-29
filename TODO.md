@@ -330,7 +330,7 @@ Next, each with its plan and its own decisions: [library design](docs/superpower
 - Blank notebooks
 - Partial eraser
 - Copy and paste between documents
-- More pen colours
+- [x] More pen colours. [Pen and highlighter styles](docs/superpowers/plans/2026-11-29-pen-and-highlighter-styles.md)
 
 ## Ideas to explore: getting the buttons out of the way
 
