@@ -46,7 +46,6 @@ import com.fzizzle.epapernotes.tools.Tool
 import com.fzizzle.epapernotes.tools.duplicateOf
 import com.fzizzle.epapernotes.tools.onPage
 import com.fzizzle.epapernotes.tools.ToolState
-import com.fzizzle.epapernotes.tools.liveLine
 import com.fzizzle.epapernotes.tools.placedOn
 import com.fzizzle.epapernotes.ui.StripButton.Glyph
 import java.io.ByteArrayOutputStream
@@ -977,7 +976,7 @@ class WritingActivity : Activity() {
         val kind = if (tool == Tool.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
         // The zoom the stroke was written at, from the same mapping its points go through.
         val pxPerPt = 1f / screenToPdf.uniformScale()
-        val (_, stroke) = PenPoints.toStroke(kind, pxPerPt, points) { x, y -> page to screenToPdf.map(Pt(x, y)) } ?: return
+        val (_, stroke) = PenPoints.toStroke(kind, pxPerPt, points, { x, y -> page to screenToPdf.map(Pt(x, y)) }) ?: return
         val placed = session.addStroke(page, stroke, numberedUnder)
         runOnUiThread {
             // A page was added or removed since the stroke began: [page] is an old number. The
@@ -1905,7 +1904,7 @@ class WritingActivity : Activity() {
      */
     private fun updatePenWidth() {
         val v = pages.viewport
-        pen.setLiveLine(liveLine(penChoice.second), v?.pxPerPt() ?: 1f)
+        pen.setLiveLine(toolState.liveStroke(penChoice.second), v?.pxPerPt() ?: 1f)
     }
 
     /** ← in the strip. Leaving is timed from here or the back key (the "leave:" logs). */

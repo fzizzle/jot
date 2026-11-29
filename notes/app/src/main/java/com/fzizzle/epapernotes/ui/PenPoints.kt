@@ -19,7 +19,8 @@ object PenPoints {
      * A stroke belongs to the page where it started. Points that run onto another page are
      * left out, because one annotation can only live on one page. Returns null if nothing is left.
      */
-    fun toStroke(kind: StrokeKind, pxPerPt: Float, screen: List<FloatArray>, toPdf: (x: Float, y: Float) -> Pair<Int, Pt>): Pair<Int, Stroke>? {
+    fun toStroke(kind: StrokeKind, pxPerPt: Float, screen: List<FloatArray>, toPdf: (x: Float, y: Float) -> Pair<Int, Pt>,
+                 widthScale: Float = 1f, colour: Int? = null): Pair<Int, Stroke>? {
         if (screen.isEmpty()) return null
         val page = toPdf(screen[0][0], screen[0][1]).first
         val points = screen.mapNotNull { p ->
@@ -28,6 +29,6 @@ object PenPoints {
             StrokePoint(pdf.x, pdf.y, (p[2] / MAX_PRESSURE).coerceIn(0f, 1f))
         }
         if (points.isEmpty()) return null
-        return page to Stroke(kind, points, minWidth = StrokeStyle.of(kind).writtenMinWidth(pxPerPt))
+        return page to Stroke(kind, points, widthScale, colour = colour, minWidth = StrokeStyle.of(kind).writtenMinWidth(pxPerPt))
     }
 }

@@ -184,17 +184,17 @@ Checked directly against the cached jars and codebase before planning:
 - Updates `PageView.drawStroke` (`main/ui/PageView.kt`):
   - Computes `val rgb = stroke.rgb()` and sets `inkPaint.color = Color.rgb((rgb[0] * 255).toInt(), (rgb[1] * 255).toInt(), (rgb[2] * 255).toInt())` (instead of `style.rgb`).
 
-- [ ] **Step 1: Failing laptop tests:**
+- [x] **Step 1: Failing laptop tests:**
   - `ToolStateTest`:
     - `penAndHighlighterKeepSeparateSizeAndColour`: setting pen to Bold Red and highlighter to Fine Green keeps both independent.
     - `liveStrokeCarriesActiveColourAndScaleForPenAndHighlighter`.
     - `eraserAndLassoIgnorePenAndHighlighterStyle`: `liveStroke(ERASER)` and `liveStroke(LASSO)` always give `LiveLine.THIN_GREY` with `widthScale = 1f`.
   - `PenPointsTest`:
     - `sizeAndColourArePassedThroughToTheStroke`: `PenPoints.toStroke(PEN, pts, widthScale = 1.5f, colour = 0x1F618D, ...)` produces a `Stroke` with `widthScale == 1.5f` and `colour == 0x1F618D`.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ToolStateTest' --tests '*PenPointsTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** the changes in `StrokeStyle.kt`, `ToolState.kt`, `PenPoints.kt`, `PenInput.kt`, `PageView.kt` (and update `WritingActivity.updatePenWidth` so the project compiles cleanly).
-- [ ] **Step 4: Run** the full laptop test suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "tools: flow per-tool size and colour through ToolState, PenPoints, PenInput and PageView"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ToolStateTest' --tests '*PenPointsTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** the changes in `StrokeStyle.kt`, `ToolState.kt`, `PenPoints.kt`, `PenInput.kt`, `PageView.kt` (and update `WritingActivity.updatePenWidth` so the project compiles cleanly).
+- [x] **Step 4: Run** the full laptop test suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "tools: flow per-tool size and colour through ToolState, PenPoints, PenInput and PageView"`
 
 ### Task 5: Strip colour indicator, persistence (`ReadingPrefs`), and style popup (`StylePopup`)
 

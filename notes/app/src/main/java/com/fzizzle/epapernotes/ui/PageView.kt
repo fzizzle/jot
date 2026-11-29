@@ -841,7 +841,8 @@ class PageView(context: Context) : View(context) {
         if (points.isEmpty()) return
         val t = pdfToScreen
         val style = StrokeStyle.of(stroke.kind)
-        inkPaint.color = Color.rgb((style.rgb[0] * 255).toInt(), (style.rgb[1] * 255).toInt(), (style.rgb[2] * 255).toInt())
+        val rgb = stroke.rgb()
+        inkPaint.color = Color.rgb((rgb[0] * 255).toInt(), (rgb[1] * 255).toInt(), (rgb[2] * 255).toInt())
         inkPaint.alpha = (style.opacity * 255).toInt()
         if (style.opacity < 1f) {
             // See-through ink is drawn as one path, once: overlapping pieces would show darker.

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.View
 import com.fzizzle.epapernotes.ink.StrokeKind
 import com.fzizzle.epapernotes.ink.StrokeStyle
+import com.fzizzle.epapernotes.tools.LiveStroke
 import com.fzizzle.epapernotes.tools.LiveLine
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
@@ -42,7 +43,7 @@ class PenInput(
      */
     @Volatile var isWriting = false
         private set
-    private var line = LiveLine.PEN
+    private var line = LiveStroke(LiveLine.PEN, Color.BLACK, 1f)
     private var pxPerPt = 1f
 
     private val handover = StrokeHandover()
@@ -149,7 +150,7 @@ class PenInput(
      * is writing, so the live ink matches the saved ink. Hover events call this often, so Onyx
      * is only told when something actually changed.
      */
-    fun setLiveLine(line: LiveLine, pxPerPt: Float) {
+    fun setLiveLine(line: LiveStroke, pxPerPt: Float) {
         if (line == this.line && pxPerPt == this.pxPerPt) return
         this.line = line
         this.pxPerPt = pxPerPt
@@ -158,16 +159,16 @@ class PenInput(
 
     private fun applyLine() {
         val h = helper ?: return
-        when (line) {
+        when (line.line) {
             LiveLine.PEN -> {
                 h.setStrokeStyle(TouchHelper.STROKE_STYLE_FOUNTAIN) // the line follows pressure
-                h.setStrokeColor(Color.BLACK)
-                h.setStrokeWidth(StrokeStyle.of(StrokeKind.PEN).liveFountainWidth(pxPerPt)) // as wide as the saved ink
+                h.setStrokeColor(line.argb)
+                h.setStrokeWidth(StrokeStyle.of(StrokeKind.PEN).liveFountainWidth(pxPerPt, line.widthScale)) // as wide as the saved ink
             }
             LiveLine.HIGHLIGHTER -> {
                 h.setStrokeStyle(TouchHelper.STROKE_STYLE_MARKER)
-                h.setStrokeColor(StripButton.HIGHLIGHTER_YELLOW)
-                h.setStrokeWidth(StrokeStyle.of(StrokeKind.HIGHLIGHTER).maxWidth * pxPerPt)
+                h.setStrokeColor(line.argb)
+                h.setStrokeWidth(StrokeStyle.of(StrokeKind.HIGHLIGHTER).maxWidth * line.widthScale * pxPerPt)
             }
             // The eraser's and the lasso's trail: just where the pen went, at any zoom. Fountain,
             // as for the pen: Onyx's pencil (a textured line) refreshed the whole screen at

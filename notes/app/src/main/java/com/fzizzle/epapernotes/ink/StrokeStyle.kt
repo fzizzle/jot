@@ -54,7 +54,8 @@ class StrokeStyle(
      * 2 + (W + 1) × pressure² pixels wide for a width W, so the line grows with pressure as the
      * saved ink does, at any zoom; on the panel it comes out about a fifth wider than that.
      */
-    fun liveFountainWidth(pxPerPt: Float): Float = (liveSpan * pxPerPt - 1f).coerceAtLeast(1f)
+    // Size changes the pressure range. Onyx keeps its two-pixel floor at every size.
+    fun liveFountainWidth(pxPerPt: Float, widthScale: Float = 1f): Float = (liveSpan * widthScale * pxPerPt - 1f).coerceAtLeast(1f)
 
     companion object {
         /**
