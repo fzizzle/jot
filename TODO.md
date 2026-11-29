@@ -1,5 +1,9 @@
 # To do
 
+## Ink goes thin on a page shown small (owner, 2026-11-28)
+
+- [ ] **Pen ink thins after a tool tap or an erase, on slides.** Found (tablet log and the file): the owner was writing on `Cours 11 .pdf`, 1920 x 1080 pt slides turned upright and fitted at 1329 px wide, so 1.23 px/pt. Onyx's live line has a floor of about 2.4 px whatever the zoom (the SDK's 2 px, a fifth wider on the panel), but the saved pen's 0.96 pt at no pressure came out 1.2 px there: the saved copy was 55-67% of the live line at usual pressure. The 2026-11-12 match only holds at 2.5 px/pt, and A4 pages show at about 2.8. Built: pen ink written below 2.5 px/pt keeps its own width at no pressure, 2.4 px at the zoom it was written at (`StrokeStyle.writtenMinWidth`, saved as `pn3` with that width; other strokes stay `pn2`). Strokes already written stay as they were. Laptop tests (641) pass. **Owner check:** on a slide, write lightly, normally and firmly, then tap a tool and erase a stroke: does the rest of the ink keep its width? And on an A4 page, nothing has changed?
+
 ## Reviews (2026-11-20)
 
 Five reviews by other models, in [docs/reviews/](docs/reviews/): Argon and Astra read the whole repo, and Argon, Astra and Neon read the code and tests only. Nobody built the app, ran the tests or tried anything on the tablet. Every item below is a reviewer's claim until it has been checked in the code; only the first two items have been checked so far. Each item names who raised it: **Ar** Argon, **As** Astra, **Ne** Neon, with "full" for a full-repo review.

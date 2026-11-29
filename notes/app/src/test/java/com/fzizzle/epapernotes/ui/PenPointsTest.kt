@@ -11,18 +11,18 @@ class PenPointsTest {
     private val toPdf = { x: Float, y: Float -> (if (y < 1000) 0 else 1) to Pt(x / 2, y / 2) }
 
     @Test fun pressureIsNormalised() {
-        val (_, stroke) = PenPoints.toStroke(StrokeKind.PEN, listOf(floatArrayOf(10f, 10f, 2047.5f)), toPdf)!!
+        val (_, stroke) = PenPoints.toStroke(StrokeKind.PEN, 2f, listOf(floatArrayOf(10f, 10f, 2047.5f)), toPdf)!!
         assertEquals(0.5f, stroke.points.single().pressure, 1e-4f)
     }
 
     @Test fun pressureIsClamped() {
-        val (_, stroke) = PenPoints.toStroke(StrokeKind.PEN, listOf(floatArrayOf(10f, 10f, 9000f), floatArrayOf(12f, 10f, -5f)), toPdf)!!
+        val (_, stroke) = PenPoints.toStroke(StrokeKind.PEN, 2f, listOf(floatArrayOf(10f, 10f, 9000f), floatArrayOf(12f, 10f, -5f)), toPdf)!!
         assertEquals(1f, stroke.points[0].pressure, 1e-4f)
         assertEquals(0f, stroke.points[1].pressure, 1e-4f)
     }
 
     @Test fun strokeBelongsToFirstPointsPage() {
-        val (page, stroke) = PenPoints.toStroke(StrokeKind.HIGHLIGHTER, listOf(floatArrayOf(10f, 1200f, 100f), floatArrayOf(20f, 1300f, 100f)), toPdf)!!
+        val (page, stroke) = PenPoints.toStroke(StrokeKind.HIGHLIGHTER, 2f, listOf(floatArrayOf(10f, 1200f, 100f), floatArrayOf(20f, 1300f, 100f)), toPdf)!!
         assertEquals(1, page)
         assertEquals(StrokeKind.HIGHLIGHTER, stroke.kind)
         assertEquals(Pt(5f, 600f), Pt(stroke.points[0].x, stroke.points[0].y))
@@ -31,11 +31,22 @@ class PenPointsTest {
     @Test fun pointsOnOtherPagesAreDropped() {
         val (_, stroke) = PenPoints.toStroke(
             StrokeKind.PEN,
+            2f,
             listOf(floatArrayOf(10f, 990f, 100f), floatArrayOf(10f, 995f, 100f), floatArrayOf(10f, 1005f, 100f)),
             toPdf,
         )!!
         assertEquals(2, stroke.points.size)
     }
 
-    @Test fun emptyGivesNull() = assertNull(PenPoints.toStroke(StrokeKind.PEN, emptyList(), toPdf))
+    /** Written at 2 px/pt, below the usual 2.5, pen ink keeps the live line's 2.4 px at no pressure (StrokeStyle.writtenMinWidth). */
+    @Test fun penInkKeepsTheWidthItWasWrittenAt() {
+        val (_, pen) = PenPoints.toStroke(StrokeKind.PEN, 2f, listOf(floatArrayOf(10f, 10f, 100f)), toPdf)!!
+        assertEquals(1.2f, pen.minWidth!!, 1e-4f)
+        val (_, large) = PenPoints.toStroke(StrokeKind.PEN, 3f, listOf(floatArrayOf(10f, 10f, 100f)), toPdf)!!
+        assertNull(large.minWidth)
+        val (_, highlighter) = PenPoints.toStroke(StrokeKind.HIGHLIGHTER, 2f, listOf(floatArrayOf(10f, 10f, 100f)), toPdf)!!
+        assertNull(highlighter.minWidth)
+    }
+
+    @Test fun emptyGivesNull() = assertNull(PenPoints.toStroke(StrokeKind.PEN, 2f, emptyList(), toPdf))
 }

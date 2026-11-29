@@ -127,7 +127,7 @@ internal class ItemAnnotations(private val doc: PDFDocument) {
         annot.setColor(style.rgb)
         annot.setOpacity(style.opacity)
         // One width for all of it, so a middling pressure's: about 2.4 pt for the pen.
-        annot.setBorderWidth(style.widthAt(0.7f, stroke.widthScale))
+        annot.setBorderWidth(stroke.widthAt(0.7f))
         annot.getObject().put("NM", item.id)
         annot.getObject().put(StrokeCodec.KEY, StrokeCodec.encode(stroke))
         // Let MuPDF finish its own drawing now, or it would redraw over ours on the page update.

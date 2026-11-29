@@ -5,7 +5,6 @@ import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.ink.ImageItem
 import com.fzizzle.epapernotes.ink.InkItem
 import com.fzizzle.epapernotes.ink.Item
-import com.fzizzle.epapernotes.ink.StrokeStyle
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -29,12 +28,11 @@ object Eraser {
         is ImageItem -> trail.any { (p, q) -> touchesBox(p, q, item.box) }
         is InkItem -> {
             val s = item.stroke
-            val style = StrokeStyle.of(s.kind)
             val pts = s.points
             // Only the bits of the trail that come near the stroke at all. A page can hold
             // thousands of points and a swipe hundreds, and testing every pair took seconds on
             // the tablet (Task 7's launch check).
-            val reach = radiusPt + pts.maxOf { style.widthAt(it.pressure, s.widthScale) } / 2
+            val reach = radiusPt + pts.maxOf { s.widthAt(it.pressure) } / 2
             val near = Box(
                 pts.minOf { it.x } - reach, pts.minOf { it.y } - reach,
                 pts.maxOf { it.x } + reach, pts.maxOf { it.y } + reach,
@@ -44,7 +42,7 @@ object Eraser {
                 val a = pts[i]
                 val b = pts[minOf(i + 1, pts.lastIndex)] // a lone point is a segment of length 0
                 // The wider end, so a pressure change along the segment never makes it too easy to miss.
-                val half = max(style.widthAt(a.pressure, s.widthScale), style.widthAt(b.pressure, s.widthScale)) / 2
+                val half = max(s.widthAt(a.pressure), s.widthAt(b.pressure)) / 2
                 val pa = Pt(a.x, a.y)
                 val pb = Pt(b.x, b.y)
                 close.any { (p, q) -> segmentDistance(p, q, pa, pb) <= radiusPt + half }

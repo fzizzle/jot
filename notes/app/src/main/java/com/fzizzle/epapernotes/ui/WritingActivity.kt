@@ -975,7 +975,9 @@ class WritingActivity : Activity() {
      */
     private fun write(page: Int, screenToPdf: Affine, tool: Tool, points: List<FloatArray>, numberedUnder: Int) {
         val kind = if (tool == Tool.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
-        val (_, stroke) = PenPoints.toStroke(kind, points) { x, y -> page to screenToPdf.map(Pt(x, y)) } ?: return
+        // The zoom the stroke was written at, from the same mapping its points go through.
+        val pxPerPt = 1f / screenToPdf.uniformScale()
+        val (_, stroke) = PenPoints.toStroke(kind, pxPerPt, points) { x, y -> page to screenToPdf.map(Pt(x, y)) } ?: return
         val placed = session.addStroke(page, stroke, numberedUnder)
         runOnUiThread {
             // A page was added or removed since the stroke began: [page] is an old number. The

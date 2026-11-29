@@ -36,6 +36,42 @@ class StrokeOutlineTest {
         }
     }
 
+    /**
+     * Onyx's live line has a floor in pixels: its SDK draws 2 + (W + 1) x pressure^2 px, and
+     * the panel shows it about 1.2 x that, so 2.4 px at no pressure, at any zoom. Saved ink is
+     * in points, so on a page shown small (a slide turned upright, about 1.23 px/pt) its 0.96 pt
+     * came out 1.2 px and the ink went thin after every redraw (owner, 2026-11-28). Pen ink
+     * written below 2.5 px/pt keeps a no-pressure width of 2.4 px at the zoom it was written at.
+     */
+    @Test fun penInkWrittenOnAPageShownSmallKeepsTheLiveLinesWidth() {
+        val k = 1329f / 1080f // the owner's slide, turned upright, fitted to the screen
+        val minWidth = StrokeStyle.of(StrokeKind.PEN).writtenMinWidth(k)!!
+        assertEquals(2.4f / k, minWidth, 1e-4f)
+        val stroke = Stroke(StrokeKind.PEN, listOf(StrokePoint(0f, 0f, 0.5f)), minWidth = minWidth)
+        for (p in listOf(0f, 0.3f, 0.6f, 1f)) {
+            // The SDK's 2 + (W + 1) p^2 px, a fifth wider on the panel.
+            val livePx = 1.2f * (2f + (StrokeStyle.of(StrokeKind.PEN).liveFountainWidth(k) + 1f) * p * p)
+            assertEquals("p=$p", livePx, stroke.widthAt(p) * k, 1e-3f)
+        }
+    }
+
+    /** At 2.5 px/pt and above the style's own 0.96 pt is already 2.4 px or more: nothing is kept. */
+    @Test fun penInkWrittenAtTheUsualSizeOrLargerKeepsTheStylesWidths() {
+        val pen = StrokeStyle.of(StrokeKind.PEN)
+        assertEquals(null, pen.writtenMinWidth(2.5f))
+        assertEquals(null, pen.writtenMinWidth(2.81f))
+        assertEquals(null, pen.writtenMinWidth(6f))
+        assertEquals(null, StrokeStyle.of(StrokeKind.HIGHLIGHTER).writtenMinWidth(1f))
+    }
+
+    @Test fun aStrokesOwnMinimumWidthIsUsedForItsOutlineAndBounds() {
+        val plain = pen(StrokePoint(10f, 10f, 0f))
+        val wide = plain.copy(minWidth = 2f)
+        assertEquals(10f - 0.48f, StrokeOutline.bounds(plain).x0, 1e-4f)
+        assertEquals(10f - 1f, StrokeOutline.bounds(wide).x0, 1e-4f)
+        assertEquals(2f * 1.5f, wide.copy(widthScale = 1.5f).widthAt(0f), 1e-4f)
+    }
+
     @Test fun highlighterIsTranslucentYellow() {
         val s = StrokeStyle.of(StrokeKind.HIGHLIGHTER)
         assertEquals(0.4f, s.opacity, 1e-4f)

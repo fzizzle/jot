@@ -871,7 +871,7 @@ class PageView(context: Context) : View(context) {
                 fromX = x
                 fromY = y
             }
-            inkPaint.strokeWidth = style.widthAt(p.pressure, stroke.widthScale) * pxPerPt
+            inkPaint.strokeWidth = stroke.widthAt(p.pressure) * pxPerPt
             canvas.drawLine(fromX, fromY, x, y, inkPaint)
             fromX = x
             fromY = y
