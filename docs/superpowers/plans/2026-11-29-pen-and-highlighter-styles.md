@@ -70,13 +70,13 @@ Checked directly against the cached jars and codebase before planning:
   - In the see-through (highlighter) branch: replaces `inkPaint.strokeWidth = style.maxWidth * pxPerPt` with `inkPaint.strokeWidth = overlayStrokeWidthPx(stroke, 1f, pxPerPt)` (which equals `stroke.widthAt(1f) * pxPerPt`).
   - In the opaque (pen) branch: uses `overlayStrokeWidthPx(stroke, p.pressure, pxPerPt)` so both branches go through the same rule.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Laptop test `OverlayStrokeWidthTest`: `aResizedHighlighterScalesItsOverlayWidth` (`Stroke(HIGHLIGHTER, ..., widthScale = 2f)` gives twice the width of `widthScale = 1f`, and `0.5f` gives half); `aPenStrokeUsesPressureAndWidthScale`.
   - Tablet test `PageViewDrawStrokeTest`: renders two horizontal highlighter strokes (`widthScale = 1f` and `widthScale = 2f`) through `PageView` onto a `Bitmap`/`Canvas` (without a PDF bitmap underneath, so only the overlay draws) and asserts the `widthScale = 2f` band's coloured pixel height is ~2× the `widthScale = 1f` band's height (today it is 1×, so this test fails before the fix).
-- [ ] **Step 2: Run** laptop test and `PageViewDrawStrokeTest` on the tablet. Expected: fails (`overlayStrokeWidthPx` missing, and `PageViewDrawStrokeTest` sees equal heights).
-- [ ] **Step 3: Fix** `PageView.drawStroke` to use `overlayStrokeWidthPx(stroke, 1f, pxPerPt)` (i.e. `stroke.widthAt(1f) * pxPerPt`).
-- [ ] **Step 4: Run** both tests. Expected: both pass.
-- [ ] **Step 5: Commit.** `git commit -m "writing: highlighter overlay respects widthScale instead of drawing at default width"`
+- [ ] **Step 2: Run** laptop test and `PageViewDrawStrokeTest` on the tablet. Expected: fails (`overlayStrokeWidthPx` missing, and `PageViewDrawStrokeTest` sees equal heights). Laptop portion complete. Tablet run pending.
+- [x] **Step 3: Fix** `PageView.drawStroke` to use `overlayStrokeWidthPx(stroke, 1f, pxPerPt)` (i.e. `stroke.widthAt(1f) * pxPerPt`).
+- [ ] **Step 4: Run** both tests. Expected: both pass. Laptop portion complete. Tablet run pending.
+- [x] **Step 5: Commit.** `git commit -m "writing: highlighter overlay respects widthScale instead of drawing at default width"`
 
 ### Task 2: Per-stroke colour, size presets, `pn4` codec, and outline colour
 

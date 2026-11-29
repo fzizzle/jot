@@ -836,7 +836,7 @@ class PageView(context: Context) : View(context) {
      * mapped to the screen as it's drawn (the same sum as Affine.map), with no list of mapped
      * points made first: on a full page this runs for thousands of points per redraw.
      */
-    private fun drawStroke(canvas: Canvas, stroke: Stroke, pdfToScreen: Affine, pxPerPt: Float) {
+    internal fun drawStroke(canvas: Canvas, stroke: Stroke, pdfToScreen: Affine, pxPerPt: Float) {
         val points = stroke.points
         if (points.isEmpty()) return
         val t = pdfToScreen
@@ -854,7 +854,7 @@ class PageView(context: Context) : View(context) {
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 if (points.size == 1) path.lineTo(x + 0.01f, y)
             }
-            inkPaint.strokeWidth = style.maxWidth * pxPerPt
+            inkPaint.strokeWidth = overlayStrokeWidthPx(stroke, 1f, pxPerPt)
             inkPaint.style = Paint.Style.STROKE
             inkPaint.strokeJoin = Paint.Join.ROUND
             canvas.drawPath(path, inkPaint)
@@ -871,7 +871,7 @@ class PageView(context: Context) : View(context) {
                 fromX = x
                 fromY = y
             }
-            inkPaint.strokeWidth = stroke.widthAt(p.pressure) * pxPerPt
+            inkPaint.strokeWidth = overlayStrokeWidthPx(stroke, p.pressure, pxPerPt)
             canvas.drawLine(fromX, fromY, x, y, inkPaint)
             fromX = x
             fromY = y
@@ -1064,3 +1064,6 @@ class PageView(context: Context) : View(context) {
         const val TURN_PUSH_FRACTION = 0.15f
     }
 }
+
+internal fun overlayStrokeWidthPx(stroke: Stroke, pressure: Float, pxPerPt: Float): Float =
+    stroke.widthAt(pressure) * pxPerPt
