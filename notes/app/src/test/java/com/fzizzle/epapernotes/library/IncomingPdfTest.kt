@@ -31,6 +31,26 @@ class IncomingPdfTest {
         assertEquals(pdf, IncomingPdf.fileFor("content", "media", null, null, pdf.path, volumes))
     }
 
+    private fun boox(path: String) = IncomingPdf.fileFor("content", "com.onyx.onyx.fileprovider", path, null, null, volumes)
+
+    @Test fun theBooxFileManagersTabletLinkIsFound() {
+        // As the tablet sent it: content://com.onyx.onyx.fileprovider/external/Download/Plan.pdf
+        assertEquals(File(tablet, "Download/Plan.pdf"), boox("/external/Download/Plan.pdf"))
+    }
+
+    @Test fun theBooxFileManagersWholePathLinkIsFound() {
+        assertEquals(File(card, "Notes/a.pdf"), boox("/root$card/Notes/a.pdf"))
+        assertEquals(File(tablet, "a.pdf"), boox("/root$tablet/a.pdf"))
+    }
+
+    @Test fun aBooxLinkCantClimbOutOrReachPrivateFiles() {
+        assertNull(boox("/external/../../data/x.pdf"))
+        assertNull(boox("/root/data/data/a.pdf"))
+        assertNull(boox("/files/a.pdf"))
+        assertNull(boox("/external"))
+        assertNull(boox(null.toString()))
+    }
+
     @Test fun aPathOutsideTheStorageVolumesIsRefused() {
         assertNull(file("/data/data/a.pdf"))
         assertNull(file("$tablet/../../data/x.pdf"))
