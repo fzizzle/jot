@@ -110,7 +110,7 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
     - `val isCapped: Boolean`
   - Constant: `const val MAX_HITS_TOTAL = 500`
 
-- [ ] **Step 1: Failing laptop tests** in `DocumentFindTest`:
+- [x] **Step 1: Failing laptop tests** in `DocumentFindTest`:
   - `pageOrderStartsAtCurrentPageAndWrapsAround`: 5 pages starting at page 3 gives `[3, 4, 0, 1, 2]`; starting at 0 gives `[0, 1, 2, 3, 4]`.
   - `firstHitOnOrAfterStartPageBecomesActive`: starting at page 2, adding 2 hits on page 3 activates the first hit on page 3 (`currentIndex == 0`, returns that hit).
   - `earlierPageHitsInsertBeforeActiveWithoutJumping`: after page 3's hit is active (`1 / 2`), adding 3 hits on page 0 keeps page 3's hit active and shifts `currentIndex` to 3 (`4 / 5`), returning `null`.
@@ -119,10 +119,10 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - `stepOnSamePageReportsOldAndNewHits`: stepping between two hits on page 1 gives `pageChanged = false` and `previousOnSamePage` equal to the first hit; stepping to page 2 gives `pageChanged = true` and `previousOnSamePage = null`.
   - `globalCapStopsFurtherHitsAndMarksCapped`: `maxTotalHits = 3`, adding 2 + 2 hits keeps 3, sets `isCapped = true`, and `statusText()` after `finish()` reads `"1 / 3+"`.
   - `emptySearchShowsScannedPagesNote`: `finish()` with 0 hits gives `"Nothing found — scanned pages have no text"`.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentFindTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `main/doc/DocumentFind.kt`.
-- [ ] **Step 4: Run** `--tests '*DocumentFindTest'`. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "find: search order, document-order hits, and prev/next stepping"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentFindTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `main/doc/DocumentFind.kt`.
+- [x] **Step 4: Run** `--tests '*DocumentFindTest'`. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "find: search order, document-order hits, and prev/next stepping"`
 
 ### Task 3: Chunked, cancellable search on `DocumentSession`
 
