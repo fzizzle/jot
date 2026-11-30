@@ -158,6 +158,17 @@ class Viewport(
         return Box(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
     }
 
+    fun panToShow(box: Box): Boolean {
+        if (zoom <= 1.05f) return false
+        val visible = visiblePagePart()
+        if (box.x0 >= visible.x0 + 8 && box.x1 <= visible.x1 - 8 &&
+            box.y0 >= visible.y0 + 8 && box.y1 <= visible.y1 - 8) return false
+        x0 = (viewWidthPx - (box.x0 + box.x1) * pxPerPt()) / 2
+        y0 = (viewHeightPx - (box.y0 + box.y1) * pxPerPt()) / 2
+        clamp()
+        return visible != visiblePagePart()
+    }
+
     /** Display points on the page to screen pixels: what drawing the page needs. */
     fun pageToScreen(): Affine = Affine.scale(pxPerPt()).then(Affine.translate(shownX0, shownY0))
 

@@ -767,6 +767,59 @@ class PageView(context: Context) : View(context) {
         requestRender(page, widthPx)
     }
 
+    private var findPage = -1
+    private var findHits = emptyList<List<Box>>()
+    private var findActive = -1
+    private val hitFill = Paint()
+    private val hitBorder = Paint().apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+
+    fun setFindHits(page: Int, hits: List<List<Box>>, activeIndex: Int) {
+        findPage = page
+        findHits = hits
+        findActive = activeIndex
+    }
+
+    fun clearFindHits() = setFindHits(-1, emptyList(), -1)
+
+    private fun bounds(boxes: List<Box>) = Box(boxes.minOf { it.x0 }, boxes.minOf { it.y0 },
+        boxes.maxOf { it.x1 }, boxes.maxOf { it.y1 })
+
+    fun ensureHitVisible(boxes: List<Box>): Boolean {
+        if (boxes.isEmpty() || viewport?.panToShow(bounds(boxes)) != true) return false
+        dropPatch()
+        askForPatch()
+        invalidate()
+        onViewportChanged()
+        return true
+    }
+
+    fun hitScreenRect(boxes: List<Box>): android.graphics.Rect? {
+        val transform = viewport?.pageToScreen() ?: return null
+        if (boxes.isEmpty()) return null
+        val box = bounds(boxes)
+        val start = transform.map(Pt(box.x0, box.y0))
+        val end = transform.map(Pt(box.x1, box.y1))
+        val rect = android.graphics.Rect(start.x.toInt() - 6, start.y.toInt() - 6,
+            end.x.toInt() + 7, end.y.toInt() + 7)
+        return rect.takeIf { it.intersect(0, 0, width, height) }
+    }
+
+    private fun drawFindHits(canvas: Canvas, transform: Affine) {
+        findHits.forEachIndexed { i, boxes ->
+            hitFill.color = if (i == findActive) Color.argb(120, 255, 160, 0) else Color.argb(90, 255, 224, 60)
+            for (box in boxes) {
+                val start = transform.map(Pt(box.x0, box.y0))
+                val end = transform.map(Pt(box.x1, box.y1))
+                canvas.drawRect(start.x, start.y, end.x, end.y, hitFill)
+                if (i == findActive) canvas.drawRect(start.x - 2, start.y - 2, end.x + 2, end.y + 2, hitBorder)
+            }
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         val started = System.nanoTime()
         if (released) return canvas.drawColor(BESIDE_PAGE) // its pictures are gone
@@ -809,6 +862,8 @@ class PageView(context: Context) : View(context) {
             val at = toScreen.map(Pt(sharp.part.x0, sharp.part.y0))
             canvas.drawBitmap(sharp.bitmap, Math.round(at.x).toFloat(), Math.round(at.y).toFloat(), unscaledPaint)
         }
+
+        if (page == findPage) drawFindHits(canvas, toScreen)
 
         // Whatever the picture on top is missing, whenever it was made. The patch covers all
         // of the page that's on screen, so what's under it doesn't count.

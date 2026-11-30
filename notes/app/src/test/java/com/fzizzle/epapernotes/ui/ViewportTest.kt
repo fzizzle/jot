@@ -14,6 +14,29 @@ class ViewportTest {
     private val landscape = SizePt(792f, 612f)
     private fun viewport() = Viewport(listOf(portrait, landscape, portrait), viewWidthPx = 1860, viewHeightPx = 2300)
 
+    @Test fun panToShowDoesNothingAtNormalSize() {
+        val v = viewport()
+        val before = v.visiblePagePart()
+        assertFalse(v.panToShow(Box(550f, 700f, 600f, 760f)))
+        assertEquals(before, v.visiblePagePart())
+    }
+
+    @Test fun panToShowDoesNothingWhenHitIsAlreadyVisible() {
+        val v = viewport()
+        v.zoomAround(2f, 0f, 0f)
+        assertFalse(v.panToShow(Box(90f, 100f, 140f, 115f)))
+    }
+
+    @Test fun panToShowCentresAnOffScreenHitWhenZoomed() {
+        val v = viewport()
+        v.zoomAround(3f, 0f, 0f)
+        val hit = Box(550f, 700f, 600f, 760f)
+        assertTrue(v.panToShow(hit))
+        val part = v.visiblePagePart()
+        assertTrue(part.x0 <= hit.x0 && part.x1 >= hit.x1 && part.y0 <= hit.y0 && part.y1 >= hit.y1)
+        assertTrue(part.x1 <= portrait.w + 1 && part.y1 <= portrait.h + 1)
+    }
+
     private fun corners(v: Viewport, size: SizePt): Pair<Pt, Pt> {
         val m = v.pageToScreen()
         return m.map(Pt(0f, 0f)) to m.map(Pt(size.w, size.h))

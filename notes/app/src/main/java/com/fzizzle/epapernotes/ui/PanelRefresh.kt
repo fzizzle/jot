@@ -14,6 +14,10 @@ import com.onyx.android.sdk.api.device.epd.UpdateMode
  * pen and no fast-ink, so it needs nothing else from it.
  */
 object PanelRefresh {
+    fun area(view: View, rect: android.graphics.Rect) {
+        EpdController.invalidate(view, rect.left, rect.top, rect.right, rect.bottom, UpdateMode.GU)
+    }
+
     fun gentle(view: View) {
         EpdController.invalidate(view, UpdateMode.REGAL)
     }

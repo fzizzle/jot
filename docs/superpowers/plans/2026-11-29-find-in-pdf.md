@@ -184,14 +184,14 @@ Drawing rules in `PageView.onDraw` (right after the page bitmap and sharp patch,
   - **Active hit (`i == findActive`):** stronger translucent amber fill (`Color.argb(120, 255, 160, 0)`) PLUS a crisp solid black outline (`Color.BLACK`, `2.5f` px stroke, outset by 2 px so it never crowds the letters) around each `Box` of the occurrence (both boxes if wrapped across two lines).
   - Coordinates mapped via `toScreen.map(Pt(box.x0, box.y0))` and `toScreen.map(Pt(box.x1, box.y1))` — the same transform as the page bitmap and sharp patch, so rotation, cropping, Trim margins and zoom all line up to the pixel.
 
-- [ ] **Step 1: Failing laptop tests** in `ViewportTest`:
+- [x] **Step 1: Failing laptop tests** in `ViewportTest`:
   - `panToShowDoesNothingAtNormalSize`: at zoom 1, returns `false` and `visiblePagePart()` is unchanged.
   - `panToShowDoesNothingWhenHitIsAlreadyVisible`: zoomed to 2×, hit inside `visiblePagePart()`, returns `false`.
   - `panToShowCentresAnOffScreenHitWhenZoomed`: zoomed to 3× at top-left, hit near bottom-right; returns `true` and the hit box is now inside `visiblePagePart()`, still clamped within page edges.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ViewportTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `Viewport.panToShow`, `PageView` hit overlay methods and `onDraw` drawing, and `PanelRefresh.area`.
-- [ ] **Step 4: Run** the laptop suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "find: draw hit overlays in PageView, pan zoomed hits into view, and add partial-rect GU refresh"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ViewportTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `Viewport.panToShow`, `PageView` hit overlay methods and `onDraw` drawing, and `PanelRefresh.area`.
+- [x] **Step 4: Run** the laptop suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "find: draw hit overlays in PageView, pan zoomed hits into view, and add partial-rect GU refresh"`
 
 ### Task 5: "Find in document" menu item, query dialog, and slim results bar (`FindBar`)
 
