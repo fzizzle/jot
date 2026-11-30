@@ -19,6 +19,18 @@ class StrokeCodecTest {
         assertEquals(s, StrokeCodec.decode(StrokeCodec.encode(s)))
     }
 
+    /** A stroke with its own minimum width (pen ink written on a page shown small) is pn3; others stay pn2. */
+    @Test fun minWidthRoundTripsAsPn3() {
+        val s = pen.copy(minWidth = 1.95f)
+        assertEquals("pn3 pen 1.000 1.950 10.00,20.50,0.250 11.13,21.00,1.000", StrokeCodec.encode(s))
+        assertEquals(s.copy(points = StrokeCodec.decode(StrokeCodec.encode(s))!!.points), StrokeCodec.decode(StrokeCodec.encode(s)))
+        assertEquals(1.95f, StrokeCodec.decode(StrokeCodec.encode(s))!!.minWidth!!, 0f)
+    }
+
+    @Test fun pn2HasNoMinWidth() = assertNull(StrokeCodec.decode("pn2 pen 1.000 1.00,2.00,0.500")!!.minWidth)
+
+    @Test fun pn3WithoutPointsIsNull() = assertNull(StrokeCodec.decode("pn3 pen 1.000 1.950"))
+
     @Test fun roundTrip() = assertEquals(2, StrokeCodec.decode(StrokeCodec.encode(pen))!!.points.size)
 
     @Test fun highlighterKind() =

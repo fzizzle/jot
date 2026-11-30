@@ -29,13 +29,12 @@ object StrokeOutline {
 
     /** The area the stroke covers, including its width. */
     fun bounds(stroke: Stroke): Box {
-        val style = StrokeStyle.of(stroke.kind)
         var x0 = Float.MAX_VALUE
         var y0 = Float.MAX_VALUE
         var x1 = -Float.MAX_VALUE
         var y1 = -Float.MAX_VALUE
         for (p in stroke.points) {
-            val r = style.widthAt(p.pressure, stroke.widthScale) / 2
+            val r = stroke.widthAt(p.pressure) / 2
             x0 = min(x0, p.x - r)
             y0 = min(y0, p.y - r)
             x1 = max(x1, p.x + r)
@@ -52,7 +51,7 @@ object StrokeOutline {
 
         val pts = withoutRepeats(stroke.points)
         if (pts.size == 1) {
-            circle(out, pts[0].x, pts[0].y, style.widthAt(pts[0].pressure, stroke.widthScale) / 2)
+            circle(out, pts[0].x, pts[0].y, stroke.widthAt(pts[0].pressure) / 2)
             out.append("f\n")
             return out.toString()
         }
@@ -62,8 +61,8 @@ object StrokeOutline {
         // left unpainted slivers beside the circle when the points were far apart.
         val sharp = (1 until pts.size - 1).filter { isSharpTurn(pts[it - 1], pts[it], pts[it + 1]) }
         val cuts = listOf(0) + sharp + listOf(pts.size - 1)
-        for (i in 0 until cuts.size - 1) outline(out, pts.subList(cuts[i], cuts[i + 1] + 1), style, stroke.widthScale)
-        for (i in cuts) circle(out, pts[i].x, pts[i].y, style.widthAt(pts[i].pressure, stroke.widthScale) / 2)
+        for (i in 0 until cuts.size - 1) outline(out, pts.subList(cuts[i], cuts[i + 1] + 1), stroke)
+        for (i in cuts) circle(out, pts[i].x, pts[i].y, stroke.widthAt(pts[i].pressure) / 2)
         // Non-zero fill: every piece, and every overlap, is filled exactly once. That only
         // holds while all the pieces go round the same way. Where a piece going one way
         // overlaps a piece going the other, the two cancel and the overlap is left unpainted:
@@ -76,15 +75,15 @@ object StrokeOutline {
      * Forward along the left edge, back along the right, which is clockwise in PDF space (y up).
      * Non-zero fill keeps tight curls solid.
      */
-    private fun outline(out: StringBuilder, pts: List<StrokePoint>, style: StrokeStyle, scale: Float) {
+    private fun outline(out: StringBuilder, pts: List<StrokePoint>, stroke: Stroke) {
         val normals = pts.indices.map { normalAt(pts, it) }
         for (i in pts.indices) {
-            val r = style.widthAt(pts[i].pressure, scale) / 2
+            val r = stroke.widthAt(pts[i].pressure) / 2
             val (nx, ny) = normals[i]
             out.append("${n(pts[i].x + nx * r)} ${n(pts[i].y + ny * r)} ${if (i == 0) "m" else "l"} ")
         }
         for (i in pts.indices.reversed()) {
-            val r = style.widthAt(pts[i].pressure, scale) / 2
+            val r = stroke.widthAt(pts[i].pressure) / 2
             val (nx, ny) = normals[i]
             out.append("${n(pts[i].x - nx * r)} ${n(pts[i].y - ny * r)} l ")
         }

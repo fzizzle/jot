@@ -9,6 +9,9 @@ import java.util.Locale
  *
  * Format: `pn2 <kind> <widthScale> <x>,<y>,<p> <x>,<y>,<p> …`, where kind is `pen` or `hl`.
  * It's plain text on purpose, so it can be read in a PDF inspector. `pn2` is a version tag.
+ * A stroke with its own minimum width ([Stroke.minWidth]) is
+ * `pn3 <kind> <widthScale> <minWidth> <points…>`; every other stroke is still written as pn2,
+ * so files stay as they were where nothing changed.
  * Files written by plan 1 and 2 use `pn1 <kind> <points…>`, which is still read, as width 1.
  */
 object StrokeCodec {
@@ -17,10 +20,12 @@ object StrokeCodec {
 
     private const val VERSION = "pn2"
     private const val VERSION_1 = "pn1"
+    private const val VERSION_3 = "pn3"
 
     fun encode(stroke: Stroke): String = buildString {
-        append(VERSION).append(' ').append(kindName(stroke.kind))
+        append(if (stroke.minWidth != null) VERSION_3 else VERSION).append(' ').append(kindName(stroke.kind))
         append(String.format(Locale.ROOT, " %.3f", stroke.widthScale))
+        stroke.minWidth?.let { append(String.format(Locale.ROOT, " %.3f", it)) }
         for (p in stroke.points) {
             // Locale.ROOT so the decimal point is always '.', whatever language the tablet uses.
             append(String.format(Locale.ROOT, " %.2f,%.2f,%.3f", p.x, p.y, p.pressure))
@@ -38,7 +43,8 @@ object StrokeCodec {
     fun decode(text: String): Stroke? {
         val t = text.trim()
         val head = t.indexOf(' ').takeIf { it > 0 } ?: return null
-        val version2 = t.regionMatches(0, VERSION, 0, head) && head == VERSION.length
+        val version3 = t.regionMatches(0, VERSION_3, 0, head) && head == VERSION_3.length
+        val version2 = version3 || (t.regionMatches(0, VERSION, 0, head) && head == VERSION.length)
         if (!version2 && !(t.regionMatches(0, VERSION_1, 0, head) && head == VERSION_1.length)) return null
         val kindEnd = t.indexOf(' ', head + 1).takeIf { it > 0 } ?: return null
         val kind = kindFor(t.substring(head + 1, kindEnd)) ?: return null
@@ -49,6 +55,12 @@ object StrokeCodec {
         } else {
             1f
         }
+        val minWidth = if (version3) {
+            val end = t.indexOf(' ', at).takeIf { it > 0 } ?: return null
+            parseNumber(t, at, end).also { at = end + 1 } ?: return null
+        } else {
+            null
+        }
         val points = ArrayList<StrokePoint>()
         while (true) {
             val end = t.indexOf(' ', at).let { if (it < 0) t.length else it }
@@ -56,7 +68,7 @@ object StrokeCodec {
             if (end == t.length) break
             at = end + 1
         }
-        return Stroke(kind, points, widthScale)
+        return Stroke(kind, points, widthScale, minWidth)
     }
 
     /** `x,y,p` in [text] from [start] to [end]. */
