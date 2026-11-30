@@ -164,4 +164,14 @@ The laptop PageLook tests preserve the chosen pen colours at normal contrast wit
 
 ## Find in the open PDF, 2026-11-30
 
-The laptop tests cover search order, cancellation, turns between worker tasks and panning at 3× zoom. The Android tests compile. The raw no-hit return value, alignment on rotated and cropped pages, panel refresh and search time on a long deck await the [tablet checks](../../notes/TESTING-find-in-pdf.md).
+The debug build with the magnifier was checked on the owner's test copy (`/sdcard/Documents/E-paper Notes test/PWT test copy.pdf`, 125 slides and 45,158 letters). All 687 laptop tests passed. The tablet suite (`-e notPackage …check`) passed all 174 tests in 114 s. This was the first tablet run of the 7 `PdfFileSearchTest` tests, which cover rotated and cropped pages, wrapped text, accents, the hit cap and image-only pages.
+
+`FindCheck` searched all 125 pages in 126 ms the first time and 55–57 ms after that. Reading the text alone took 99 ms. The slowest five pages in a row (one worker turn) took 34 ms the first time and 4.5 ms after that.
+
+With the first hit three pages on, tapping **Find** gave three `show: pause fast-ink` lines in 0.4 s. The bar showed at +0.14 s, the jump at +0.34 s and the page's picture at +0.51 s. Tapping › for a hit on another page gave two shows 0.19 s apart, first for the page and then for its picture. On the same page, › updated just the hit and the count and gave no show. Tapping × gave one show.
+
+On an image-only page, `Page.search` returned a non-null array of size 0. Calling `StructuredText.search` on text kept from a page stopped the debug build with `JNI DETECTED ERROR IN APPLICATION … invalid JNI transition frame reference`.
+
+The search takes less time than the screen updates, so the plan keeps the way pages are searched. Keeping each page's text would save about 0.06 s and would rely on the MuPDF call that stopped the build. Shorter worker turns would save at most 34 ms. The plan leaves both out.
+
+The code also shows why opening or closing the bar zooms the page out. The bar changes the page view's height, so `PageView.onSizeChanged` builds a new `Viewport` at normal size. Task 4 covers this.

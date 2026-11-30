@@ -1431,6 +1431,7 @@ class WritingActivity : Activity() {
 
     private fun startFind(query: String) {
         val page = pages.viewport?.page ?: return
+        val started = SystemClock.uptimeMillis()
         lastFindQuery = query
         val search = DocumentFind(query, page, pageCount)
         find = search
@@ -1438,11 +1439,13 @@ class WritingActivity : Activity() {
         findBar.show(query, "Searching…", false)
         showWithoutFastInk()
         var pendingOverlayPage: Int? = null
+        Log.i(TAG, "find start from page ${page + 1}")
         session.find(query, page, onPage = { number, boxes ->
             runOnUiThread {
                 if (find !== search || isFinishing || isDestroyed) return@runOnUiThread
                 val first = search.addPageHits(number, boxes)
                 if (first != null) {
+                    Log.i(TAG, "find first hit page=${first.page + 1} ms=${SystemClock.uptimeMillis() - started}")
                     whenFindIdle(search) { showFindHit(search.snapshot(), first, null, firstOnPage = true) }
                 } else if (pages.viewport?.page == number) {
                     setFindPage(search.snapshot(), number)
@@ -1454,6 +1457,8 @@ class WritingActivity : Activity() {
                 if (cancelled && find === search && !isFinishing && !isDestroyed) closeFind()
                 if (!cancelled && find === search) {
                     search.finish()
+                    val done = search.snapshot()
+                    Log.i(TAG, "find done hits=${done.hits.size} capped=${done.capped} ms=${SystemClock.uptimeMillis() - started}")
                     whenFindIdle(search) {
                         val state = search.snapshot()
                         updateFindBar(state)
