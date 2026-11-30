@@ -66,4 +66,14 @@ class PdfFileSearchTest {
             assertTrue(it.searchPage(0, "hello").isEmpty())
         }
     }
+
+    @Test fun hasTextTellsATextPageFromAnImageOnlyOne() {
+        PdfFile.open(TestPdfs.withText(dir, listOf(listOf("Entropy")))).use {
+            assertTrue(it.hasText(0))
+            assertFalse(it.hasText(5))
+        }
+        PdfFile.open(TestPdfs.imageOnly(dir)).use {
+            assertFalse(it.hasText(0))
+        }
+    }
 }

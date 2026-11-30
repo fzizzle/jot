@@ -727,6 +727,7 @@ class DocumentSession(
         startPage: Int,
         maxTotalHits: Int = DocumentFind.MAX_HITS_TOTAL,
         onPage: (Int, List<List<Box>>) -> Unit,
+        onNoText: () -> Unit = {},
         onDone: (Boolean) -> Unit,
     ) {
         val token = findToken.incrementAndGet()
@@ -765,12 +766,42 @@ class DocumentSession(
                 }
                 when {
                     token != findToken.get() -> onDone(true)
-                    remaining <= 0 || !order.hasNext() -> onDone(false)
+                    remaining <= 0 || !order.hasNext() -> {
+                        if (remaining == maxTotalHits) {
+                            val anyText = hasAnyText(doc, token)
+                            if (token != findToken.get()) {
+                                onDone(true)
+                                return
+                            }
+                            if (!anyText) onNoText()
+                        }
+                        onDone(false)
+                    }
                     else -> scheduler.post { chunk() }
                 }
             }
             chunk()
         }
+    }
+
+    /**
+     * Worker thread only. Checks up to [TEXT_PROBE_PAGES] pages spread through [doc] for any text,
+     * stopping at the first that has some or if this search is cancelled.
+     */
+    private fun hasAnyText(doc: PdfPages, token: Long): Boolean {
+        val count = doc.pageCount
+        if (count <= 0) return false
+        for (page in (0 until count step maxOf(1, count / TEXT_PROBE_PAGES)).take(TEXT_PROBE_PAGES)) {
+            if (token != findToken.get()) return false
+            val text = try {
+                doc.hasText(page)
+            } catch (e: Exception) {
+                System.err.println("DocumentSession: couldn't check text on page $page: $e")
+                false
+            }
+            if (text) return true
+        }
+        return false
     }
 
     /**
@@ -1367,6 +1398,7 @@ class DocumentSession(
 
     companion object {
         const val FIND_CHUNK_PAGES = 5
+        const val TEXT_PROBE_PAGES = 20
         /**
          * How long after the last change the PDF is saved. Ten seconds, not three (owner,
          * 2026-11-12): every save writes the whole file again, 14 MB for a lecture deck, and

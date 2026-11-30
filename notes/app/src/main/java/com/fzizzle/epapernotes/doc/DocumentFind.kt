@@ -11,13 +11,15 @@ data class FindSnapshot(
     val currentIndex: Int,
     val searching: Boolean,
     val capped: Boolean,
+    val noText: Boolean = false,
 ) {
     val active get() = hits.getOrNull(currentIndex)
     fun hitsOn(page: Int) = hits.filter { it.page == page }
     fun activeIndexOn(page: Int) = if (active?.page == page) currentIndex - hits.indexOfFirst { it.page == page } else -1
     fun statusText() = when {
         hits.isEmpty() && searching -> "Searching…"
-        hits.isEmpty() -> "Nothing found — scanned pages have no text"
+        hits.isEmpty() && noText -> "Nothing found: this looks like a scan, with no text"
+        hits.isEmpty() -> "Nothing found"
         searching -> "${currentIndex + 1} / ${hits.size}…"
         capped -> "${currentIndex + 1} / ${hits.size}+"
         else -> "${currentIndex + 1} / ${hits.size}"
@@ -28,6 +30,7 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
     private val hits = mutableListOf<FindHit>()
     private var current = -1
     private var searching = true
+    private var noText = false
     val isCapped get() = hits.size >= maxTotalHits
 
     fun pageOrder(): List<Int> {
@@ -49,8 +52,9 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
         return null
     }
 
-    fun finish() {
+    fun finish(noText: Boolean = false) {
         searching = false
+        this.noText = noText
     }
 
     fun step(delta: Int): FindStep? {
@@ -60,7 +64,7 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
         return FindStep(next, old.page != next.page, old.takeIf { it.page == next.page })
     }
 
-    fun snapshot() = FindSnapshot(query, hits.toList(), current, searching, isCapped)
+    fun snapshot() = FindSnapshot(query, hits.toList(), current, searching, isCapped, noText)
 
     companion object {
         const val MAX_HITS_TOTAL = 500

@@ -136,6 +136,39 @@ class DocumentSessionTest {
         assertEquals(listOf(false), done)
     }
 
+    @Test fun aSearchWithNoHitsInAFileWithoutTextSaysSo() {
+        fake = FakePdfPages(pages = 12).apply { pagesWithText = emptySet() }
+        val calls = mutableListOf<String>()
+        session().find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })
+        assertEquals(listOf("noText", "done:false"), calls)
+    }
+
+    @Test fun aSearchWithNoHitsInAFileWithTextDoesNot() {
+        fake = FakePdfPages(pages = 12).apply { pagesWithText = setOf(7) }
+        val calls = mutableListOf<String>()
+        session().find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })
+        assertEquals(listOf("done:false"), calls)
+        assertEquals(8, fake.textLookups)
+    }
+
+    @Test fun aSearchWithHitsNeverLooksForText() {
+        fake = FakePdfPages(pages = 12).apply { searchHits[3] = mutableMapOf("x" to occurrence) }
+        val calls = mutableListOf<String>()
+        session().find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })
+        assertEquals(listOf("done:false"), calls)
+        assertEquals(0, fake.textLookups)
+    }
+
+    @Test fun aCancelledSearchNeverLooksForText() {
+        fake = FakePdfPages(pages = 12).apply { pagesWithText = emptySet() }
+        val s = session()
+        fake.duringSearch = { s.cancelFind() }
+        val calls = mutableListOf<String>()
+        s.find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })
+        assertEquals(listOf("done:true"), calls)
+        assertEquals(0, fake.textLookups)
+    }
+
     private fun journalStrokes(file: File = pdf) = journalChanges(file).size
 
     private fun journalChanges(file: File = pdf) = ChangeJournal.forDocument(journals, file).read()!!.changes

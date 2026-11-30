@@ -16,6 +16,9 @@ interface PdfPages : Closeable {
 
     fun searchPage(page: Int, query: String, maxHits: Int = MAX_HITS_PER_PAGE): List<List<Box>>
 
+    /** Whether [page] holds any text at all. */
+    fun hasText(page: Int): Boolean
+
     val pageCount: Int
     val wasRepaired: Boolean
 

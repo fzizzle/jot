@@ -1428,13 +1428,20 @@ class WritingActivity : Activity() {
         windowsOpen++
         pausePenAndRedraw()
         val input = EditText(this).apply {
+            textSize = 22f
             setSingleLine(true)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setText(lastFindQuery)
             selectAll()
         }
+        val pad = LibraryLook.dp(this, 20)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
         var queryToFind: String? = null
-        val dialog = AlertDialog.Builder(this).setTitle("Find in document").setView(input)
+        val dialog = AlertDialog.Builder(this).setTitle("Find in document").setView(body)
             .setPositiveButton("Find") { _, _ ->
                 queryToFind = input.text.toString().trim().takeIf { it.isNotEmpty() }
             }.setNegativeButton("Cancel", null).create()
@@ -1467,6 +1474,7 @@ class WritingActivity : Activity() {
         var answerArrived = false
         var firstHitWaiting = false
         var pendingOverlayPage: Int? = null
+        var noText = false
         val showSearching = Runnable {
             whenFindIdle(search) {
                 if (!answerArrived) {
@@ -1496,6 +1504,7 @@ class WritingActivity : Activity() {
                 }
             }
         }
+        val onNoText: () -> Unit = { noText = true }
         val onDone: (Boolean) -> Unit = { cancelled ->
             runOnUiThread {
                 if (find !== search || isFinishing || isDestroyed) return@runOnUiThread
@@ -1504,7 +1513,7 @@ class WritingActivity : Activity() {
                 if (cancelled) {
                     whenFindIdle(search) { closeFind() }
                 } else {
-                    search.finish()
+                    search.finish(noText)
                     val done = search.snapshot()
                     Log.i(TAG, "find done hits=${done.hits.size} capped=${done.capped} ms=${SystemClock.uptimeMillis() - started}")
                     // The waiting hit takes the latest count with it.
@@ -1534,7 +1543,7 @@ class WritingActivity : Activity() {
             findBar.show(query, "Searching…", false)
             val deadline = SystemClock.uptimeMillis() + FIRST_ANSWER_WAIT_MS
             if (barWasVisible) {
-                session.find(query, page, onPage = onPage, onDone = onDone)
+                session.find(query, page, onPage = onPage, onNoText = onNoText, onDone = onDone)
             } else {
                 val afterLayout = object : View.OnLayoutChangeListener, Runnable {
                     override fun onLayoutChange(
@@ -1548,7 +1557,7 @@ class WritingActivity : Activity() {
                         pages.removeOnLayoutChangeListener(this)
                         handler.removeCallbacks(this)
                         if (find === search && !isFinishing && !isDestroyed) {
-                            session.find(query, page, onPage = onPage, onDone = onDone)
+                            session.find(query, page, onPage = onPage, onNoText = onNoText, onDone = onDone)
                         }
                     }
                 }

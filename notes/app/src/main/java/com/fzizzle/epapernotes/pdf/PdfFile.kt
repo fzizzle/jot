@@ -341,6 +341,21 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
         }
     }
 
+    override fun hasText(page: Int): Boolean {
+        if (page !in 0 until pageCount) return false
+        val loaded = doc.loadPage(page)
+        try {
+            val text = loaded.toStructuredText() ?: return false
+            try {
+                return !text.asText().isNullOrBlank()
+            } finally {
+                text.destroy()
+            }
+        } finally {
+            loaded.destroy()
+        }
+    }
+
     /**
      * The app's own items on a page, in drawing order. Other annotations are left out (see
      * [foreignAnnotationCount]). The caller gets a list of its own: later changes don't alter it.

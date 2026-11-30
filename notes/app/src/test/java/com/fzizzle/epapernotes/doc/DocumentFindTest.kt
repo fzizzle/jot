@@ -49,9 +49,14 @@ class DocumentFindTest {
         assertTrue(limited.isCapped)
         assertEquals("1 / 3+", limited.snapshot().statusText())
     }
-    @Test fun emptySearchShowsScannedPagesNote() {
+    @Test fun nothingFoundInAFileWithTextSaysOnlyThat() {
         assertEquals("Searching…", find.snapshot().statusText())
         find.finish()
-        assertEquals("Nothing found — scanned pages have no text", find.snapshot().statusText())
+        assertEquals("Nothing found", find.snapshot().statusText())
+    }
+    @Test fun nothingFoundInAFileWithoutTextSaysSo() {
+        assertEquals("Searching…", find.snapshot().statusText())
+        find.finish(noText = true)
+        assertEquals("Nothing found: this looks like a scan, with no text", find.snapshot().statusText())
     }
 }
