@@ -15,6 +15,8 @@ class FakePdfPages(override var wasRepaired: Boolean = false, private val saveDe
     /** Pages that hold text; null means every page has some. */
     var pagesWithText: Set<Int>? = null
     var textLookups = 0
+    /** Pages whose text can't be read: looking there throws. */
+    val failTextOnPages = mutableSetOf<Int>()
 
     override fun searchPage(page: Int, query: String, maxHits: Int): List<List<Box>> {
         duringSearch?.invoke(page)
@@ -24,6 +26,7 @@ class FakePdfPages(override var wasRepaired: Boolean = false, private val saveDe
 
     override fun hasText(page: Int): Boolean {
         textLookups++
+        check(page !in failTextOnPages)
         if (page !in 0 until pageCount) return false
         return pagesWithText?.let { page in it } ?: true
     }

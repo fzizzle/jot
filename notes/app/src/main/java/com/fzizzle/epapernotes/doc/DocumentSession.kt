@@ -768,12 +768,12 @@ class DocumentSession(
                     token != findToken.get() -> onDone(true)
                     remaining <= 0 || !order.hasNext() -> {
                         if (remaining == maxTotalHits) {
-                            val anyText = hasAnyText(doc, token)
+                            val scan = looksLikeAScan(doc, token)
                             if (token != findToken.get()) {
                                 onDone(true)
                                 return
                             }
-                            if (!anyText) onNoText()
+                            if (scan) onNoText()
                         }
                         onDone(false)
                     }
@@ -785,23 +785,23 @@ class DocumentSession(
     }
 
     /**
-     * Worker thread only. Checks up to [TEXT_PROBE_PAGES] pages spread through [doc] for any text,
-     * stopping at the first that has some or if this search is cancelled.
+     * Worker thread only. True when the file can be called a scan: none of the pages looked at
+     * ([pagesToProbe]) has text, and every one of them could be read. A page that can't be read
+     * might hold text, so then the plain "nothing found" stands. False too once this search is
+     * cancelled.
      */
-    private fun hasAnyText(doc: PdfPages, token: Long): Boolean {
-        val count = doc.pageCount
-        if (count <= 0) return false
-        for (page in (0 until count step maxOf(1, count / TEXT_PROBE_PAGES)).take(TEXT_PROBE_PAGES)) {
+    private fun looksLikeAScan(doc: PdfPages, token: Long): Boolean {
+        var unread = false
+        for (page in pagesToProbe(doc.pageCount)) {
             if (token != findToken.get()) return false
-            val text = try {
-                doc.hasText(page)
+            try {
+                if (doc.hasText(page)) return false
             } catch (e: Exception) {
                 System.err.println("DocumentSession: couldn't check text on page $page: $e")
-                false
+                unread = true
             }
-            if (text) return true
         }
-        return false
+        return !unread
     }
 
     /**
@@ -1399,6 +1399,16 @@ class DocumentSession(
     companion object {
         const val FIND_CHUNK_PAGES = 5
         const val TEXT_PROBE_PAGES = 20
+
+        /**
+         * The pages looked at for text after a search that found nothing: every page of a short
+         * file, otherwise [TEXT_PROBE_PAGES] of them spread evenly from the first to the last.
+         */
+        internal fun pagesToProbe(pageCount: Int): List<Int> = when {
+            pageCount <= 0 -> emptyList()
+            pageCount <= TEXT_PROBE_PAGES -> (0 until pageCount).toList()
+            else -> (0 until TEXT_PROBE_PAGES).map { it * (pageCount - 1) / (TEXT_PROBE_PAGES - 1) }
+        }
         /**
          * How long after the last change the PDF is saved. Ten seconds, not three (owner,
          * 2026-11-12): every save writes the whole file again, 14 MB for a lecture deck, and
