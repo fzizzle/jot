@@ -7,9 +7,32 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.fzizzle.epapernotes.geometry.Affine
 import com.fzizzle.epapernotes.ink.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PageViewDrawStrokeTest {
+    @Test fun aStrokeKeptWithoutRedrawIsPendingUntilTheViewDraws() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val view = PageView(instrumentation.targetContext)
+            val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+            try {
+                view.layout(0, 0, 100, 100)
+                view.setPages(listOf(SizePt(100f, 100f)), listOf(Affine.IDENTITY), startPage = 0)
+                assertFalse(view.hasUndrawnStrokes)
+                val stroke = Stroke(StrokeKind.PEN, listOf(StrokePoint(25f, 25f, 1f)))
+                view.addStroke(0, stroke, redraw = false)
+                assertTrue(view.hasUndrawnStrokes)
+                view.draw(Canvas(bitmap))
+                assertFalse(view.hasUndrawnStrokes)
+            } finally {
+                view.release()
+                bitmap.recycle()
+            }
+        }
+    }
+
     @Test fun resizedHighlighterBandIsTwiceAsTall() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

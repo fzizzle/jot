@@ -438,6 +438,11 @@ class PageView(context: Context) : View(context) {
     /** The page's ink version now (see InkOverlay): a rendering asked for from now on contains everything up to it. */
     fun inkVersion(page: Int): Int = ink.version(page)
 
+    private var undrawnStrokes = false
+
+    /** True while new strokes kept for fast-ink are waiting for the view to draw them. */
+    val hasUndrawnStrokes: Boolean get() = undrawnStrokes
+
     /**
      * A stroke just written on [page]: show it until the page's rendering includes it. UI thread.
      *
@@ -451,7 +456,7 @@ class PageView(context: Context) : View(context) {
      */
     fun addStroke(page: Int, stroke: Stroke, redraw: Boolean) {
         ink.add(page, stroke)
-        if (redraw) invalidate()
+        if (redraw) invalidate() else undrawnStrokes = true
         removeCallbacks(whenPenRests)
         postDelayed(whenPenRests, PEN_REST_MS)
     }
@@ -624,7 +629,7 @@ class PageView(context: Context) : View(context) {
             Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
         }
         viewport = next
-        if (w == oldw && next.zoom > 1.05f) askForPatch()
+        if (w == oldw && next.zoom > 1.05f && !fingersDown) askForPatch()
         invalidate()
         onViewportChanged()
     }
@@ -937,6 +942,7 @@ class PageView(context: Context) : View(context) {
         val pdfToScreen = toDisplay[page].then(toScreen)
         val pxPerPt = v.pxPerPt()
         missing.forEach { drawStroke(canvas, it, pdfToScreen, pxPerPt) }
+        undrawnStrokes = false
 
         selectionLayer?.draw(canvas, PageFrame(toDisplay[page], toScreen, sizes[page], width, height))
 
