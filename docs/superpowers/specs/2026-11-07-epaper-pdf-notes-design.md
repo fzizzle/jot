@@ -91,7 +91,7 @@ How the strip is laid out (owner's decision, 2026-11-10): ← sits at the left e
 
 The page menu holds **rotate this page**, **rotate all pages**, **add a dotted page after this one** (and **remove this added page**, on a page the app added; section 6.5), and the reading settings below. On the last page, › becomes **+**, which adds a dotted page after it.
 
-- **Find in document**, the magnifier beside ← (owner, 2026-11-30: a button on the strip, not an item under ⋯), searches the open PDF from the current page. It sits on the left because another square on the right would push the island off centre on an upright screen; there it only shortens the file name. The results bar steps through occurrences, with an outline around the active match. Closing the bar removes the highlights.
+- **Find in document**, the magnifier beside ← (owner, 2026-11-30: a button on the strip, not an item under ⋯), searches the open PDF from the current page. It sits on the left because another square on the right would push the island off centre on an upright screen; there it only shortens the file name. The results bar steps through occurrences, with an outline around the active match. The bar, the page and the first hit appear together in one update when the hit and picture are ready in time. A jump to a hit on another page waits for its picture for up to 300 ms. Opening and closing the bar keeps the zoom and place on the page. Closing the bar removes the highlights.
 
 Added on 2026-11-12 (owner's decisions; [writing screen design plan](../plans/2026-11-12-writing-screen-design.md)):
 
