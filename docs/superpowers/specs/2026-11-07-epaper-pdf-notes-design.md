@@ -91,6 +91,8 @@ How the strip is laid out (owner's decision, 2026-11-10): ← sits at the left e
 
 The page menu holds **rotate this page**, **rotate all pages**, **add a dotted page after this one** (and **remove this added page**, on a page the app added; section 6.5), and the reading settings below. On the last page, › becomes **+**, which adds a dotted page after it.
 
+- **⋯ › Find in document** searches the open PDF from the current page. The results bar steps through occurrences, with an outline around the active match. Closing the bar removes the highlights.
+
 Added on 2026-11-12 (owner's decisions; [writing screen design plan](../plans/2026-11-12-writing-screen-design.md)):
 
 - **The line under the strip shows where you are.** It is black from the left as far as the page on show and grey after, with a small black tick under it for each page that has writing. It takes 8 pixels and only changes when the page does.

@@ -161,3 +161,7 @@ Fix: the saved pen is now 1.2 × (0.8 + 2.4 p²) pt, so 0.96–3.84 pt. The live
 ## Pen and highlighter styles, 2026-11-29
 
 The laptop PageLook tests preserve the chosen pen colours at normal contrast with dark text enabled. At strongest contrast, the darkest channel of each highlight over white stays at or above 100. Panel legibility, live marker colour and live versus saved widths await the [tablet checks](../../notes/TESTING-pen-styles.md).
+
+## Find in the open PDF, 2026-11-30
+
+The laptop tests cover search order, cancellation, turns between worker tasks and panning at 3× zoom. The Android tests compile. The raw no-hit return value, alignment on rotated and cropped pages, panel refresh and search time on a long deck await the [tablet checks](../../notes/TESTING-find-in-pdf.md).

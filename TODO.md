@@ -111,7 +111,8 @@ A read-through of the whole app for bugs, with suggestions: [findings](docs/supe
     - [ ] Delete the scratch folders left on the SD card: `adb shell rm -rf /storage/3331-3031/jot-search-scratch /storage/3331-3031/jot-search-scratch-big`.
     - [ ] Owner checklist: notes/TESTING-search.md.
   - [ ] An order setting (Task 9).
-  - [ ] Later: search the text inside PDFs, built on the same index (design §9). Not designed beyond that.
+  - [x] Find in document searches the open PDF from the writing screen. [Tablet checks](notes/TESTING-find-in-pdf.md) pending.
+  - [ ] Later: search the text across the library’s PDFs, built on the same index (design §9). Not designed beyond that.
 - Publishing on the Play Store was looked into the same day and is **not planned**: [what it would take](docs/superpowers/play-store-findings.md).
 
 ## Owner feedback (2026-11-10)

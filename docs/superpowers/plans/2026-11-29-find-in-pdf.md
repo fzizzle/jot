@@ -78,6 +78,7 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - `blankQueryAndImageOnlyPageReturnEmpty`: `searchPage(0, "   ")` and `searchPage(0, "hello")` on `TestPdfs.imageOnly(dir)` both return `emptyList()`.
 - [ ] **Step 2: Run** on the tablet (`-e class com.fzizzle.epapernotes.pdf.PdfFileSearchTest`). Expected: fails to compile (`searchPage` missing).
 - [x] **Step 3: Implement** `PdfPages.searchPage`, `PdfFile.searchPage`, `FakePdfPages.searchPage` and the `TestPdfs` helpers.
+- [x] Laptop portion of Step 4: full unit suite passed and Android tests compiled.
 - [ ] **Step 4: Run** `PdfFileSearchTest` on the tablet, then the laptop suite (`./gradlew :app:testDebugUnitTest -q`). Expected: all pass. Record in `docs/superpowers/findings-log.md` whether `Page.search` returned `null` or empty on no hits and confirm `p.bounds` behaviour on cropped and rotated pages.
 - [x] **Step 5: Commit.** `git commit -m "find: page text search through MuPDF in display-point space"`
 
@@ -235,6 +236,7 @@ Behaviour in `WritingActivity`:
 - [x] **Step 1: Add `Glyph.CLOSE`** in `StripButton.kt`.
 - [x] **Step 2: Create `FindBar.kt`** matching Jot's strip look.
 - [x] **Step 3: Wire `WritingActivity.kt`** (`"Find in document"`, `askForFind`, `startFind`, `stepFind`, `closeFind`, `onBackPressed`, `pageArrived`, rotation/renumbering cleanup, partial refresh on same-page step).
+- [x] Laptop portion of Step 4: full unit suite and debug build passed.
 - [ ] **Step 4: Run** laptop suite and tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass.
 - [ ] **Step 5: Check by hand on the tablet** (debug build, scratch PDFs pushed to `/sdcard/Documents/jot-find-scratch`):
   - Multi-page textbook PDF: open `⋯` -> "Find in document", search a word appearing on multiple pages and twice on one page. Confirm `"1 / N"` starts on or after the current page, page jumps give one REGAL refresh (`adb logcat -s Notes`), same-page Next/Prev redraws without a full-page flash, and writing with the pen still works below the bar.
@@ -251,7 +253,7 @@ Behaviour in `WritingActivity`:
 - Create: `notes/TESTING-find-in-pdf.md`
 - Modify: `docs/superpowers/specs/2026-11-07-epaper-pdf-notes-design.md` (§6.2), `README.md`, `TODO.md`, `docs/superpowers/findings-log.md`
 
-- [ ] **Step 1:** Write `notes/TESTING-find-in-pdf.md` in the style of the other checklists: find a word in a multi-page lecture deck from `⋯` › Find in document; check the bar shows the query, `"1 / N"`, ‹, ›, ×; step between two hits on the same page (no full flash) and across pages (one clean turn); search for a phrase that wraps across two lines; rotate a page and search again; zoom in and step to a hit off screen; write a stroke while results show and close the bar (stroke stays, highlights go); try a scanned/image-only PDF (plain "no text" message); Back closes the bar before leaving the document.
-- [ ] **Step 2:** Update spec §6.2 (one bullet on Find in document under `⋯`), `README.md` ("What it does"), and `TODO.md` (note Find in document built, distinct from cross-library full-text search).
+- [x] **Step 1:** Write `notes/TESTING-find-in-pdf.md` in the style of the other checklists: find a word in a multi-page lecture deck from `⋯` › Find in document; check the bar shows the query, `"1 / N"`, ‹, ›, ×; step between two hits on the same page (no full flash) and across pages (one clean turn); search for a phrase that wraps across two lines; rotate a page and search again; zoom in and step to a hit off screen; write a stroke while results show and close the bar (stroke stays, highlights go); try a scanned/image-only PDF (plain "no text" message); Back closes the bar before leaving the document.
+- [x] **Step 2:** Update spec §6.2 (one bullet on Find in document under `⋯`), `README.md` ("What it does"), and `TODO.md` (note Find in document built, distinct from cross-library full-text search).
 - [ ] **Step 3:** Install the release build back on the tablet (`./gradlew :app:installRelease`) and remove `/sdcard/Documents/jot-find-scratch`.
-- [ ] **Step 4: Commit.** `git commit -m "find: owner checklist and records"`
+- [x] **Step 4: Commit.** `git commit -m "find: owner checklist and records"`
