@@ -95,6 +95,12 @@ class PageView(context: Context) : View(context) {
     /** Called after a fresh page rendering, made at the page's ink [version], is put on screen. */
     var onPageShown: (page: Int, version: Int) -> Unit = { _, _ -> }
 
+    /**
+     * A picture asked for ahead of a jump ([readyFor]) has arrived or failed. Called after the
+     * picture is kept, if it was. UI thread.
+     */
+    var onPictureReady: (page: Int) -> Unit = {}
+
     /** Asks for [page] to be drawn [widthPx] wide. The answer comes back through [pageRendered]. */
     var requestRender: (page: Int, widthPx: Int) -> Unit = { _, _ -> }
 
@@ -170,6 +176,10 @@ class PageView(context: Context) : View(context) {
     // comes, the view isn't redrawn and the screen isn't told.
     private val quietRenders = HashSet<Pair<Int, Int>>()
 
+    // Renders on their way that a jump is waiting on (readyFor): when one arrives or fails,
+    // onPictureReady is called once for its page.
+    private val awaitedRenders = HashSet<Pair<Int, Int>>()
+
     /**
      * Zoomed in, the page's picture is the whole page at its fitted size, scaled up, so small
      * text is blurry. Once the fingers lift, the part on screen ([Viewport.visiblePagePart]) is
@@ -244,6 +254,7 @@ class PageView(context: Context) : View(context) {
         fitWaiting = false
         layoutWaiting = false
         forgetRefit()
+        awaitedRenders.clear()
         dropPatch()
         viewport = Viewport(pageSizes, width, height, fit).also { it.goTo(startPage) }
         invalidate()
@@ -343,6 +354,21 @@ class PageView(context: Context) : View(context) {
         return true
     }
 
+    /**
+     * True if a fresh picture of [page] at the width it will be shown at is kept already, or if
+     * the pages aren't laid out yet. Otherwise asks for it without changing the page on show, the
+     * zoom or the sharp patch, and calls [onPictureReady] once when it arrives or fails. UI thread.
+     */
+    fun readyFor(page: Int): Boolean {
+        val v = viewport ?: return true
+        val w = renderWidth(v, page)
+        val have = bitmaps.get(page, w)
+        if (have != null && !ink.isStale(page, have.version)) return true
+        awaitedRenders += page to w
+        ensureRendered(page, w)
+        return false
+    }
+
     /** Jumps straight to [page] (kept within the document). */
     fun goTo(page: Int) {
         val v = viewport ?: return
@@ -393,6 +419,7 @@ class PageView(context: Context) : View(context) {
         dropped += inFlight.keys
         inFlight.clear()
         quietRenders.clear()
+        awaitedRenders.clear()
         dropPatch()
         ink.clear()
     }
@@ -403,6 +430,7 @@ class PageView(context: Context) : View(context) {
         inFlight.keys.filter { it.first == page }.forEach {
             inFlight.remove(it)
             quietRenders.remove(it)
+            awaitedRenders.remove(it)
             dropped += it
         }
     }
@@ -507,6 +535,7 @@ class PageView(context: Context) : View(context) {
     fun release() {
         released = true
         removeCallbacks(whenPenRests)
+        awaitedRenders.clear()
         dropPatch()
         bitmaps.clear()
     }
@@ -542,6 +571,7 @@ class PageView(context: Context) : View(context) {
      */
     fun dropAllRenderings() {
         sizes.indices.forEach { dropRenderings(it) }
+        awaitedRenders.clear()
         dropPatch()
         val v = viewport ?: return
         if (!fingersDown) askForPatch()
@@ -553,12 +583,14 @@ class PageView(context: Context) : View(context) {
         if (dropped.remove(page to widthPx)) return
         inFlight.remove(page to widthPx)
         quietRenders.remove(page to widthPx)
+        val awaited = awaitedRenders.remove(page to widthPx)
         if (page == refitPage && widthPx == refitWidth) {
             // No refit then: the page stays as it is, with the picture held for it, if any.
             val held = heldForRefit
             forgetRefit()
             if (held != null) showPicture(page, held)
         }
+        if (awaited) onPictureReady(page)
     }
 
     /** Where the page on show is, for the selection layer. Null until the pages are laid out. */
@@ -576,6 +608,7 @@ class PageView(context: Context) : View(context) {
         // The page refits anyway, so boxes waiting for a page turn come in now too.
         fitWaiting = false
         forgetRefit()
+        awaitedRenders.clear()
         viewport = Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
         invalidate()
         onViewportChanged()
@@ -589,6 +622,12 @@ class PageView(context: Context) : View(context) {
             bitmap.recycle()
             return
         }
+        val awaited = awaitedRenders.remove(page to widthPx)
+        acceptRendered(page, widthPx, bitmap)
+        if (awaited) onPictureReady(page)
+    }
+
+    private fun acceptRendered(page: Int, widthPx: Int, bitmap: Bitmap) {
         val version = inFlight.remove(page to widthPx) ?: 0
         val quiet = quietRenders.remove(page to widthPx)
         val forRefit = page == refitPage && widthPx == refitWidth
