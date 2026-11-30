@@ -12,6 +12,7 @@ import com.fzizzle.epapernotes.storage.SafeSave
 import com.fzizzle.epapernotes.tools.Eraser
 import com.fzizzle.epapernotes.tools.Lasso
 import com.fzizzle.epapernotes.tools.TapSelect
+import com.fzizzle.epapernotes.ink.Box
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -634,6 +635,7 @@ class DocumentSession(
                         "save=${(totalNs - checkNs - changeNs) / 1_000_000} $what=$saved",
                 )
                 if (saved) {
+                    cancelFind()
                     knownPageCount += pageCountChange
                     events(SessionEvent.HistoryChanged(canUndo = false, canRedo = false))
                     events(SessionEvent.PagesRenumbered(showPage(p)))
@@ -681,6 +683,7 @@ class DocumentSession(
 
     /** Turns each of [pageNumbers] by 90° clockwise, as one undo step. */
     fun rotate(pageNumbers: List<Int>) {
+        cancelFind()
         onWorker("rotate $pageNumbers") { p ->
             val before = pageNumbers.associateWith { p.rotation(it) }
             record(RotatePages(before, before.mapValues { (_, degrees) -> (degrees + 90) % 360 }))
@@ -720,6 +723,63 @@ class DocumentSession(
      * before it, even one whose own task is still queued behind it: two quick erases can't
      * both remove the same stroke.
      */
+    private val findToken = java.util.concurrent.atomic.AtomicLong()
+
+    fun cancelFind() {
+        findToken.incrementAndGet()
+    }
+
+    fun find(
+        query: String,
+        startPage: Int,
+        maxTotalHits: Int = DocumentFind.MAX_HITS_TOTAL,
+        onPage: (Int, List<List<Box>>) -> Unit,
+        onDone: (Boolean) -> Unit,
+    ) {
+        val token = findToken.incrementAndGet()
+        val needle = query.trim()
+        scheduler.post {
+            val doc = pages
+            if (token != findToken.get() || doc == null) {
+                onDone(true)
+                return@post
+            }
+            if (needle.isEmpty() || maxTotalHits <= 0) {
+                onDone(false)
+                return@post
+            }
+            val order = DocumentFind(needle, startPage, doc.pageCount).pageOrder().iterator()
+            var remaining = maxTotalHits
+            fun chunk() {
+                if (pages !== doc) {
+                    onDone(true)
+                    return
+                }
+                var searched = 0
+                while (token == findToken.get() && order.hasNext() && remaining > 0 && searched < FIND_CHUNK_PAGES) {
+                    val page = order.next()
+                    val hits = try {
+                        doc.searchPage(page, needle, minOf(remaining, PdfPages.MAX_HITS_PER_PAGE))
+                    } catch (e: Exception) {
+                        System.err.println("DocumentSession: couldn't search page $page: $e")
+                        emptyList()
+                    }
+                    if (token == findToken.get() && hits.isNotEmpty()) {
+                        remaining -= hits.size
+                        onPage(page, hits)
+                    }
+                    searched++
+                }
+                when {
+                    token != findToken.get() -> onDone(true)
+                    remaining <= 0 || !order.hasNext() -> onDone(false)
+                    else -> scheduler.post { chunk() }
+                }
+            }
+            chunk()
+        }
+    }
+
     private fun applyPending() {
         val p = pages ?: return
         if (applyFailed) return
@@ -747,6 +807,7 @@ class DocumentSession(
         // Only the slow ones: a line for every stroke would itself slow the pen's worker down.
         val ms = (System.nanoTime() - started) / 1_000_000
         if (ms > SLOW_APPLY_MS) System.err.println("DocumentSession: apply ms=$ms changes=$changes")
+        if (rotated) cancelFind()
         if (touched.isNotEmpty()) events(SessionEvent.PageChanged(touched, rotated))
     }
 
@@ -790,6 +851,7 @@ class DocumentSession(
 
     /** Saves anything unsaved, then closes the PDF and stops the worker. */
     fun close() {
+        cancelFind()
         scheduler.cancel(AUTOSAVE)
         scheduler.cancel(REDRAW_INK) // what's done so far is saved; the rest waits for the next opening
         scheduler.post {
@@ -1010,6 +1072,7 @@ class DocumentSession(
             return
         }
         // At once: the journal and the page numbers are the new version's now, and so must the PDF be.
+        cancelFind()
         pages = opened
         knownPageCount = newCount
         applied = 0
@@ -1303,6 +1366,7 @@ class DocumentSession(
     }
 
     companion object {
+        const val FIND_CHUNK_PAGES = 5
         /**
          * How long after the last change the PDF is saved. Ten seconds, not three (owner,
          * 2026-11-12): every save writes the whole file again, 14 MB for a lecture deck, and

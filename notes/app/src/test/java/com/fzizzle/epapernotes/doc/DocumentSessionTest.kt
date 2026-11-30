@@ -60,6 +60,82 @@ class DocumentSessionTest {
         previousSessionWaitMs = 0,
     ).also { it.start() }
 
+    private val occurrence = listOf(listOf(Box(1f, 2f, 3f, 4f)))
+
+    @Test fun findSearchesFromStartPageInChunksAndDeliversAllHits() {
+        fake = FakePdfPages(pages = 12)
+        val visited = mutableListOf<Int>()
+        fake.duringSearch = { visited += it }
+        for (p in listOf(1, 7, 10)) fake.searchHits[p] = mutableMapOf("ion" to occurrence)
+        val found = mutableListOf<Int>()
+        val done = mutableListOf<Boolean>()
+        session().find(" ion ", 6, onPage = { page, hits ->
+            assertEquals(occurrence, hits)
+            found += page
+        }, onDone = { done += it })
+        assertEquals((6..11) + (0..5), visited)
+        assertEquals(listOf(7, 10, 1), found)
+        assertEquals(listOf(false), done)
+    }
+
+    @Test fun otherWorkerTasksRunBetweenFindChunks() {
+        fake = FakePdfPages(pages = 12)
+        val s = session()
+        val order = mutableListOf<Int>()
+        fake.duringSearch = { p ->
+            order += p
+            if (p == 6) s.runOnDocument { order += -1 }
+        }
+        s.find("x", 6, onPage = { _, _ -> }, onDone = {})
+        assertEquals(listOf(6, 7, 8, 9, 10, -1, 11), order.take(7))
+    }
+
+    private fun checkCancellation(interrupt: (DocumentSession) -> Unit) {
+        fake = FakePdfPages(pages = 12)
+        val s = session()
+        val visited = mutableListOf<Int>()
+        val done = mutableListOf<Boolean>()
+        fake.duringSearch = { p ->
+            visited += p
+            if (p == 0) interrupt(s)
+        }
+        s.find("x", 0, onPage = { _, _ -> }, onDone = { done += it })
+        assertEquals(listOf(true), done)
+        assertTrue(visited.size <= DocumentSession.FIND_CHUNK_PAGES)
+    }
+
+    @Test fun aNewFindCancelsThePreviousOne() {
+        val second = mutableListOf<Boolean>()
+        checkCancellation { s ->
+            fake.duringSearch = null
+            s.find("new", 0, onPage = { _, _ -> }, onDone = { second += it })
+        }
+        assertEquals(listOf(false), second)
+    }
+
+    @Test fun cancelFindStopsFurtherPages() = checkCancellation { it.cancelFind() }
+    @Test fun closingCancelsARunningFind() = checkCancellation { it.close() }
+    @Test fun addingAPageCancelsFind() = checkCancellation { it.addPageAfter(0) }
+    @Test fun removingAPageCancelsFind() = checkCancellation {
+        fake.addedPages += 1
+        it.removeAddedPage(1)
+    }
+    @Test fun rotatingAPageCancelsFind() = checkCancellation { it.rotate(listOf(0)) }
+    @Test fun reloadingCancelsFind() = checkCancellation {
+        pdf.writeText("changed PDF")
+        it.reload()
+    }
+
+    @Test fun aDamagedPageDoesNotStopTheRestOfTheSearch() {
+        fake.failSearchOnPages += 1
+        fake.searchHits[2] = mutableMapOf("x" to occurrence)
+        val found = mutableListOf<Int>()
+        val done = mutableListOf<Boolean>()
+        session().find("x", 0, onPage = { page, _ -> found += page }, onDone = { done += it })
+        assertEquals(listOf(2), found)
+        assertEquals(listOf(false), done)
+    }
+
     private fun journalStrokes(file: File = pdf) = journalChanges(file).size
 
     private fun journalChanges(file: File = pdf) = ChangeJournal.forDocument(journals, file).read()!!.changes

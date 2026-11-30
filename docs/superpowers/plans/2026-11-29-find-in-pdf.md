@@ -147,7 +147,7 @@ How it runs on the worker (mirroring `redrawFaultyInkFrom`, `DocumentSession.kt:
   - After the chunk, if pages remain and `token == findToken`, posts the next chunk via `scheduler.post { ... }` so page renders, strokes, erases, autosaves and `close()` run in between.
 - `invalidateFind()` is called from: `find(...)`, `cancelFind()`, `close()`, `changePages(...)` (when `saved` is true, before `PagesRenumbered`), `reloadOnWorker(...)` (when swapped, before `Reloaded`), and `applyPending()` when `rotated` is true (`RotatePages` invalidates display-point boxes).
 
-- [ ] **Step 1: Failing laptop tests** in `DocumentSessionTest`:
+- [x] **Step 1: Failing laptop tests** in `DocumentSessionTest`:
   - `findSearchesFromStartPageInChunksAndDeliversAllHits`: 12-page `FakePdfPages` with hits on pages 1, 7 and 10, `startPage = 6`; verifies pages are visited starting at 6, wrapping to 0..5, all hits delivered, and `onDone(cancelled = false)` called once.
   - `otherWorkerTasksRunBetweenFindChunks`: 12-page `FakePdfPages` whose `duringSearch` posts a `runOnDocument` task on page 6; verifies that task runs before page 11 is searched (proving chunks yield to the scheduler queue).
   - `aNewFindCancelsThePreviousOne`: start find A; during page 0's `duringSearch`, start find B; verify A receives `onDone(cancelled = true)` and stops visiting pages while B completes with `onDone(cancelled = false)`.
@@ -156,10 +156,10 @@ How it runs on the worker (mirroring `redrawFaultyInkFrom`, `DocumentSession.kt:
   - `addingOrRemovingAPageCancelsFind`: call `session.addPageAfter(0)` during chunk 1; search stops with `cancelled = true`.
   - `rotatingAPageCancelsFind`: call `session.rotate(listOf(0))` during chunk 1; search stops with `cancelled = true`.
   - `aDamagedPageDoesNotStopTheRestOfTheSearch`: page 1 throws `RuntimeException` in `searchPage`, page 2 has a hit; page 2's hit is still delivered and `onDone(cancelled = false)` fires.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentSessionTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `find`, `cancelFind` and cancellation hooks in `DocumentSession.kt`.
-- [ ] **Step 4: Run** `--tests '*DocumentSessionTest'`, then the full laptop suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "find: chunked, cancellable PDF search on the document worker"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentSessionTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `find`, `cancelFind` and cancellation hooks in `DocumentSession.kt`.
+- [x] **Step 4: Run** `--tests '*DocumentSessionTest'`, then the full laptop suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "find: chunked, cancellable PDF search on the document worker"`
 
 ### Task 4: Hit overlays in `PageView`, zoom panning in `Viewport`, and partial refresh in `PanelRefresh`
 
