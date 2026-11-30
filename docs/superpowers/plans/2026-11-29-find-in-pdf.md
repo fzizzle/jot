@@ -232,9 +232,9 @@ Behaviour in `WritingActivity`:
   - Turning pages manually while `FindBar` is open: `pageArrived(page)` updates `pages.setFindHits(page, ...)` with any hits already found on that page so hits stay highlighted when browsing manually.
   - `pagesRenumbered(...)` (page added/removed/reloaded) and `RotatePages` (`SessionEvent.PageChanged` with `rotated = true`): call `closeFind()` so no hit box is ever drawn on the wrong page or at pre-rotation coordinates.
 
-- [ ] **Step 1: Add `Glyph.CLOSE`** in `StripButton.kt`.
-- [ ] **Step 2: Create `FindBar.kt`** matching Jot's strip look.
-- [ ] **Step 3: Wire `WritingActivity.kt`** (`"Find in document"`, `askForFind`, `startFind`, `stepFind`, `closeFind`, `onBackPressed`, `pageArrived`, rotation/renumbering cleanup, partial refresh on same-page step).
+- [x] **Step 1: Add `Glyph.CLOSE`** in `StripButton.kt`.
+- [x] **Step 2: Create `FindBar.kt`** matching Jot's strip look.
+- [x] **Step 3: Wire `WritingActivity.kt`** (`"Find in document"`, `askForFind`, `startFind`, `stepFind`, `closeFind`, `onBackPressed`, `pageArrived`, rotation/renumbering cleanup, partial refresh on same-page step).
 - [ ] **Step 4: Run** laptop suite and tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass.
 - [ ] **Step 5: Check by hand on the tablet** (debug build, scratch PDFs pushed to `/sdcard/Documents/jot-find-scratch`):
   - Multi-page textbook PDF: open `⋯` -> "Find in document", search a word appearing on multiple pages and twice on one page. Confirm `"1 / N"` starts on or after the current page, page jumps give one REGAL refresh (`adb logcat -s Notes`), same-page Next/Prev redraws without a full-page flash, and writing with the pen still works below the bar.
@@ -243,7 +243,7 @@ Behaviour in `WritingActivity`:
   - Open an image-only (scanned) PDF and search: shows `"Nothing found — scanned pages have no text"` plainly.
   - Tap Close (`×`) and also test Back closing the bar instead of leaving the document.
   - Record the partial-rect `GU` refresh result and search time on a long deck in `docs/superpowers/findings-log.md`.
-- [ ] **Step 6: Commit.** `git commit -m "writing: find text in the open PDF with hit overlays and a slim results bar"`
+- [x] **Step 6: Commit.** `git commit -m "writing: find text in the open PDF with hit overlays and a slim results bar"`
 
 ### Task 6: Owner checklist and records
 

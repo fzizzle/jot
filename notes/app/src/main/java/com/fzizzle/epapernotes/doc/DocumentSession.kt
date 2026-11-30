@@ -716,13 +716,6 @@ class DocumentSession(
         }
     }
 
-    /**
-     * Worker thread only. Brings the PDF up to date with everything recorded so far, in order.
-     * Every change posts this, so usually it applies just that one. A task that works out a
-     * change from the PDF ([erase], [rotate]) calls it first, so it sees every change recorded
-     * before it, even one whose own task is still queued behind it: two quick erases can't
-     * both remove the same stroke.
-     */
     private val findToken = java.util.concurrent.atomic.AtomicLong()
 
     fun cancelFind() {
@@ -780,6 +773,13 @@ class DocumentSession(
         }
     }
 
+    /**
+     * Worker thread only. Brings the PDF up to date with everything recorded so far, in order.
+     * Every change posts this, so usually it applies just that one. A task that works out a
+     * change from the PDF ([erase], [rotate]) calls it first, so it sees every change recorded
+     * before it, even one whose own task is still queued behind it: two quick erases can't
+     * both remove the same stroke.
+     */
     private fun applyPending() {
         val p = pages ?: return
         if (applyFailed) return

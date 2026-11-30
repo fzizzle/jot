@@ -46,7 +46,22 @@ class PdfFileSearchTest {
         }
     }
     @Test fun blankQueryAndImageOnlyPageReturnEmpty() {
-        PdfFile.open(TestPdfs.imageOnly(dir)).use {
+        val scan = TestPdfs.imageOnly(dir)
+        val doc = com.artifex.mupdf.fitz.Document.openDocument(scan.path)
+        try {
+            val page = doc.loadPage(0)
+            try {
+                val raw = page.search("hello")
+                android.util.Log.i("Notes", "Page.search on an image-only page: " +
+                    (raw?.let { "array of size ${it.size}" } ?: "null"))
+                assertTrue(raw.isNullOrEmpty())
+            } finally {
+                page.destroy()
+            }
+        } finally {
+            doc.destroy()
+        }
+        PdfFile.open(scan).use {
             assertTrue(it.searchPage(0, "   ").isEmpty())
             assertTrue(it.searchPage(0, "hello").isEmpty())
         }

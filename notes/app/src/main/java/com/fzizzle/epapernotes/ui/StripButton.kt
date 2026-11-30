@@ -27,7 +27,7 @@ import android.view.View
  */
 class StripButton(context: Context, glyph: Glyph, description: String) : View(context) {
 
-    enum class Glyph { BACK, PREVIOUS, NEXT, PEN, HIGHLIGHTER, ERASER, LASSO, SNIP, UNDO, REDO, PASTE, MENU, SEARCH, REFRESH, NEW_FOLDER, LIST, TILES, FIT, ADD_PAGE }
+    enum class Glyph { BACK, PREVIOUS, NEXT, PEN, HIGHLIGHTER, ERASER, LASSO, SNIP, UNDO, REDO, PASTE, MENU, SEARCH, REFRESH, NEW_FOLDER, LIST, TILES, FIT, ADD_PAGE, CLOSE }
 
     /** The mark drawn. A button that switches between two things shows the other one's mark. */
     var glyph: Glyph = glyph
@@ -163,6 +163,12 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
 
         ink.color = fg
         when (glyph) {
+            Glyph.CLOSE -> {
+                val d = s * 0.16f
+                ink.strokeWidth = s * 0.07f
+                canvas.drawLine(cx - d, cy - d, cx + d, cy + d, ink)
+                canvas.drawLine(cx + d, cy - d, cx - d, cy + d, ink)
+            }
             Glyph.BACK -> {
                 // ←: a shaft and a head.
                 ink.style = Paint.Style.STROKE

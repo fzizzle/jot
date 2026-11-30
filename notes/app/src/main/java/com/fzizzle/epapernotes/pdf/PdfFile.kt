@@ -321,10 +321,6 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ArrayList<Item>>) = size > ITEM_PAGES_KEPT
     }
 
-    /**
-     * The app's own items on a page, in drawing order. Other annotations are left out (see
-     * [foreignAnnotationCount]). The caller gets a list of its own: later changes don't alter it.
-     */
     override fun searchPage(page: Int, query: String, maxHits: Int): List<List<Box>> {
         if (query.isBlank() || maxHits <= 0 || page !in 0 until pageCount) return emptyList()
         val loaded = doc.loadPage(page)
@@ -345,6 +341,10 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
         }
     }
 
+    /**
+     * The app's own items on a page, in drawing order. Other annotations are left out (see
+     * [foreignAnnotationCount]). The caller gets a list of its own: later changes don't alter it.
+     */
     override fun items(page: Int): List<Item> =
         itemsByPage.getOrPut(page) { readItems(page).toCollection(ArrayList()) }.toList()
 
