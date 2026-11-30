@@ -731,56 +731,56 @@ class DocumentSession(
         onDone: (Boolean) -> Unit,
     ) {
         val token = findToken.incrementAndGet()
-        val needle = query.trim()
+        fun runFindTask(task: () -> Boolean?) {
+            val cancelled = try {
+                task()
+            } catch (t: Throwable) {
+                System.err.println("DocumentSession: search failed: $t")
+                token != findToken.get()
+            }
+            if (cancelled != null) onDone(cancelled)
+        }
+
         scheduler.post {
-            val doc = pages
-            if (token != findToken.get() || doc == null) {
-                onDone(true)
-                return@post
-            }
-            if (needle.isEmpty() || maxTotalHits <= 0) {
-                onDone(false)
-                return@post
-            }
-            val order = DocumentFind(needle, startPage, doc.pageCount).pageOrder().iterator()
-            var remaining = maxTotalHits
-            fun chunk() {
-                if (pages !== doc) {
-                    onDone(true)
-                    return
-                }
-                var searched = 0
-                while (token == findToken.get() && order.hasNext() && remaining > 0 && searched < FIND_CHUNK_PAGES) {
-                    val page = order.next()
-                    val hits = try {
-                        doc.searchPage(page, needle, minOf(remaining, PdfPages.MAX_HITS_PER_PAGE))
-                    } catch (e: Exception) {
-                        System.err.println("DocumentSession: couldn't search page $page: $e")
-                        emptyList()
+            runFindTask setup@{
+                val doc = pages
+                if (token != findToken.get() || doc == null) return@setup true
+                val needle = query.trim()
+                if (needle.isEmpty() || maxTotalHits <= 0) return@setup false
+                val order = DocumentFind(needle, startPage, doc.pageCount).pageOrder().iterator()
+                var remaining = maxTotalHits
+
+                fun chunk(): Boolean? {
+                    if (pages !== doc) return true
+                    var searched = 0
+                    while (token == findToken.get() && order.hasNext() && remaining > 0 && searched < FIND_CHUNK_PAGES) {
+                        val page = order.next()
+                        val hits = try {
+                            doc.searchPage(page, needle, minOf(remaining, PdfPages.MAX_HITS_PER_PAGE))
+                        } catch (e: Exception) {
+                            System.err.println("DocumentSession: couldn't search page $page: $e")
+                            emptyList()
+                        }
+                        if (token == findToken.get() && hits.isNotEmpty()) {
+                            remaining -= hits.size
+                            onPage(page, hits)
+                        }
+                        searched++
                     }
-                    if (token == findToken.get() && hits.isNotEmpty()) {
-                        remaining -= hits.size
-                        onPage(page, hits)
-                    }
-                    searched++
-                }
-                when {
-                    token != findToken.get() -> onDone(true)
-                    remaining <= 0 || !order.hasNext() -> {
+                    if (token != findToken.get()) return true
+                    if (remaining <= 0 || !order.hasNext()) {
                         if (remaining == maxTotalHits) {
                             val scan = looksLikeAScan(doc, token)
-                            if (token != findToken.get()) {
-                                onDone(true)
-                                return
-                            }
+                            if (token != findToken.get()) return true
                             if (scan) onNoText()
                         }
-                        onDone(false)
+                        return false
                     }
-                    else -> scheduler.post { chunk() }
+                    scheduler.post { runFindTask { chunk() } }
+                    return null // the next chunk will finish the search
                 }
+                chunk()
             }
-            chunk()
         }
     }
 
@@ -796,8 +796,8 @@ class DocumentSession(
             if (token != findToken.get()) return false
             try {
                 if (doc.hasText(page)) return false
-            } catch (e: Exception) {
-                System.err.println("DocumentSession: couldn't check text on page $page: $e")
+            } catch (t: Throwable) {
+                System.err.println("DocumentSession: couldn't check text on page $page: $t")
                 unread = true
             }
         }
@@ -1407,7 +1407,7 @@ class DocumentSession(
         internal fun pagesToProbe(pageCount: Int): List<Int> = when {
             pageCount <= 0 -> emptyList()
             pageCount <= TEXT_PROBE_PAGES -> (0 until pageCount).toList()
-            else -> (0 until TEXT_PROBE_PAGES).map { it * (pageCount - 1) / (TEXT_PROBE_PAGES - 1) }
+            else -> (0 until TEXT_PROBE_PAGES).map { (it.toLong() * (pageCount - 1) / (TEXT_PROBE_PAGES - 1)).toInt() }
         }
         /**
          * How long after the last change the PDF is saved. Ten seconds, not three (owner,

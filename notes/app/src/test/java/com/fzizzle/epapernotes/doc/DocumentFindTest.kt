@@ -49,6 +49,17 @@ class DocumentFindTest {
         assertTrue(limited.isCapped)
         assertEquals("1 / 3+", limited.snapshot().statusText())
     }
+    @Test fun aPageAtTheHitLimitMarksTheCountAsCapped() {
+        val pageLimit = PdfPages.MAX_HITS_PER_PAGE
+        val counts = (pageLimit - 1)..(pageLimit + 1)
+        val statuses = counts.map { count ->
+            DocumentFind("x", 0, 1).apply {
+                addPageHits(0, hits(count))
+                finish()
+            }.snapshot().statusText()
+        }
+        assertEquals(listOf("1 / ${pageLimit - 1}", "1 / ${pageLimit}+", "1 / ${pageLimit + 1}+"), statuses)
+    }
     @Test fun nothingFoundInAFileWithTextSaysOnlyThat() {
         assertEquals("Searching…", find.snapshot().statusText())
         find.finish()

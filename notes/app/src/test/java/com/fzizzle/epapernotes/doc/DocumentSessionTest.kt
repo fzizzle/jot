@@ -136,6 +136,28 @@ class DocumentSessionTest {
         assertEquals(listOf(false), done)
     }
 
+    @Test fun anErrorInALaterSearchChunkStillEndsFind() {
+        fake = FakePdfPages(pages = 12).apply {
+            pagesWithText = emptySet()
+            searchFailures[DocumentSession.FIND_CHUNK_PAGES] = AssertionError("search failed")
+        }
+        val calls = mutableListOf<String>()
+        session().find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })
+        assertEquals(listOf("done:false"), calls)
+        assertEquals(0, fake.textLookups)
+    }
+
+    @Test fun anErrorLookingForTextStillEndsFindWithoutCallingItAScan() {
+        fake = FakePdfPages(pages = 12).apply {
+            pagesWithText = emptySet()
+            textFailures[4] = AssertionError("text lookup failed")
+        }
+        val calls = mutableListOf<String>()
+        session().find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })
+        assertEquals(listOf("done:false"), calls)
+        assertEquals(12, fake.textLookups)
+    }
+
     @Test fun aSearchWithNoHitsInAFileWithoutTextSaysSo() {
         fake = FakePdfPages(pages = 12).apply { pagesWithText = emptySet() }
         val calls = mutableListOf<String>()
@@ -163,7 +185,7 @@ class DocumentSessionTest {
         assertEquals(emptyList<Int>(), DocumentSession.pagesToProbe(0))
         assertEquals((0..11).toList(), DocumentSession.pagesToProbe(12))
         assertEquals((0..19).toList(), DocumentSession.pagesToProbe(20))
-        for (count in listOf(21, 39, 125, 1000)) {
+        for (count in listOf(21, 39, 125, 1000, Int.MAX_VALUE)) {
             val pages = DocumentSession.pagesToProbe(count)
             assertEquals(DocumentSession.TEXT_PROBE_PAGES, pages.size)
             assertEquals(0, pages.first())

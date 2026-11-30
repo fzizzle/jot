@@ -31,7 +31,8 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
     private var current = -1
     private var searching = true
     private var noText = false
-    val isCapped get() = hits.size >= maxTotalHits
+    private var pageCapped = false
+    val isCapped get() = pageCapped || hits.size >= maxTotalHits
 
     fun pageOrder(): List<Int> {
         val start = startPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
@@ -39,6 +40,7 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
     }
 
     fun addPageHits(page: Int, occurrences: List<List<Box>>): FindHit? {
+        if (occurrences.size >= PdfPages.MAX_HITS_PER_PAGE) pageCapped = true
         val added = occurrences.asSequence().filter { it.isNotEmpty() }
             .take((maxTotalHits - hits.size).coerceAtLeast(0)).map { FindHit(page, it) }.toList()
         if (added.isEmpty()) return null
