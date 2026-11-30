@@ -582,7 +582,7 @@ class PageView(context: Context) : View(context) {
     fun renderFailed(page: Int, widthPx: Int) {
         if (dropped.remove(page to widthPx)) {
             // As in pageRendered: a jump that waited on a dropped picture is still told.
-            if (awaitedRenders.remove(page to widthPx)) onPictureReady(page)
+            answerDroppedWait(page, widthPx)
             return
         }
         inFlight.remove(page to widthPx)
@@ -620,6 +620,16 @@ class PageView(context: Context) : View(context) {
         onViewportChanged()
     }
 
+    /**
+     * A dropped picture came, or failed: a jump waiting on it ([readyFor]) is told. Not while the
+     * same picture has been asked for again since: then the wait is for that one, which answers
+     * when it comes.
+     */
+    private fun answerDroppedWait(page: Int, widthPx: Int) {
+        val key = page to widthPx
+        if (!inFlight.containsKey(key) && awaitedRenders.remove(key)) onPictureReady(page)
+    }
+
     /** A rendering arrived from the worker. UI thread. */
     fun pageRendered(page: Int, widthPx: Int, bitmap: Bitmap) {
         if (released) return bitmap.recycle()
@@ -627,7 +637,7 @@ class PageView(context: Context) : View(context) {
             // Asked for before the page was left or rotated: never shown, so its memory goes back at once.
             bitmap.recycle()
             // A jump that waited on it is told all the same, and goes on without the picture.
-            if (awaitedRenders.remove(page to widthPx)) onPictureReady(page)
+            answerDroppedWait(page, widthPx)
             return
         }
         val awaited = awaitedRenders.remove(page to widthPx)

@@ -135,6 +135,37 @@ class PageViewJumpTest {
         }
     }
 
+    /**
+     * The contrast changes while a picture is awaited, and the jump asks again: the old picture,
+     * thrown away when it comes (or fails), must not answer for the new one.
+     */
+    @Test fun aDroppedReplyDoesNotAnswerForAPictureAskedForAgain() {
+        instrumentation.runOnMainSync {
+            for (oldOneFails in listOf(false, true)) {
+                val h = newHarness()
+                assertFalse(h.view.readyFor(2))
+                val thatWidth = h.requests.single().second
+                h.view.dropAllRenderings()
+                assertFalse(h.view.readyFor(2))
+                assertEquals(2, h.requests.count { it == 2 to thatWidth })
+
+                if (oldOneFails) {
+                    h.view.renderFailed(2, thatWidth)
+                } else {
+                    val old = tinyBitmap()
+                    h.view.pageRendered(2, thatWidth, old)
+                    assertTrue(old.isRecycled)
+                }
+                assertTrue(h.ready.isEmpty())
+
+                h.view.pageRendered(2, thatWidth, tinyBitmap())
+                assertEquals(listOf(2), h.ready)
+                assertTrue(h.view.readyFor(2))
+                h.view.release()
+            }
+        }
+    }
+
     @Test fun aStaleHeldPictureIsAskedForAgain() {
         instrumentation.runOnMainSync {
             val h = newHarness()
