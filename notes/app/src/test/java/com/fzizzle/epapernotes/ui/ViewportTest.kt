@@ -401,4 +401,30 @@ class ViewportTest {
         assertEquals(1, v.page)
         assertEquals(part, v.visiblePagePart())
     }
+
+    @Test fun resizedFitsThePageAgainAtNormalSize() {
+        val r = viewport().resized(1860, 2217)
+        assertEquals(1f, r.zoom, 1e-4f)
+        assertEquals(minOf(1860f / 612, 2217f / 792), r.pxPerPt(), 1e-4f)
+    }
+
+    @Test fun resizedKeepsTheZoomAndTheMiddle() {
+        val v = viewport().also { it.goTo(2) }
+        v.zoomAround(3f, 930f, 1150f)
+        v.panBy(100f, 150f)
+        val middle = v.screenToPage(930f, 1150f)
+        val r = v.resized(1860, 2217)
+        assertEquals(v.page, r.page)
+        assertEquals(3f, r.zoom, 1e-4f)
+        val after = r.screenToPage(930f, 1108.5f)
+        assertEquals(middle.x, after.x, 1f)
+        assertEquals(middle.y, after.y, 1f)
+    }
+
+    @Test fun resizedStaysInsideThePage() {
+        val v = viewport()
+        v.zoomAround(3f, 1860f, 2300f)
+        val part = v.resized(1860, 2217).visiblePagePart()
+        assertTrue("$part", part.x1 <= 612 + 1 && part.y1 <= 792 + 1)
+    }
 }

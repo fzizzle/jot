@@ -169,6 +169,22 @@ class Viewport(
         return visible != visiblePagePart()
     }
 
+    /**
+     * A viewport for the same pages and [fit] in a view of that size, on the same page. At normal
+     * size the page is fitted; zoomed in, the zoom stays and what was in the middle of this view
+     * goes to the middle of the new one, as far as the page's edges allow.
+     */
+    fun resized(viewWidthPx: Int, viewHeightPx: Int): Viewport {
+        val fresh = Viewport(sizes, viewWidthPx, viewHeightPx, fit).also { it.goTo(page) }
+        if (zoom > 1.05f) {
+            val middle = screenToPage(this.viewWidthPx / 2f, this.viewHeightPx / 2f)
+            val at = fresh.pageToScreen().map(middle)
+            fresh.zoomAround(zoom, at.x, at.y)
+            fresh.panBy(at.x - viewWidthPx / 2f, at.y - viewHeightPx / 2f)
+        }
+        return fresh
+    }
+
     /** Display points on the page to screen pixels: what drawing the page needs. */
     fun pageToScreen(): Affine = Affine.scale(pxPerPt()).then(Affine.translate(shownX0, shownY0))
 

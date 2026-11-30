@@ -603,7 +603,10 @@ class PageView(context: Context) : View(context) {
         return PageFrame(toDisplay[v.page], v.pageToScreen(), sizes[v.page], width, height)
     }
 
-    /** The view changed size, for instance the tablet turned: refit the same page. */
+    /**
+     * The view changed size: when only the height changed (the find bar appeared or went), keep
+     * the zoom and the place; when the width changed (the tablet turned), refit the same page.
+     */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         // Pictures a jump waits on (readyFor) were asked for at the old size: forgotten at any
@@ -612,10 +615,16 @@ class PageView(context: Context) : View(context) {
         val old = viewport ?: return
         if (w == 0 || h == 0) return
         dropPatch()
-        // The page refits anyway, so boxes waiting for a page turn come in now too.
-        fitWaiting = false
         forgetRefit()
-        viewport = Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
+        val next = if (w == oldw) {
+            old.resized(w, h)
+        } else {
+            // The page refits anyway, so boxes waiting for a page turn come in now too.
+            fitWaiting = false
+            Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
+        }
+        viewport = next
+        if (w == oldw && next.zoom > 1.05f) askForPatch()
         invalidate()
         onViewportChanged()
     }
