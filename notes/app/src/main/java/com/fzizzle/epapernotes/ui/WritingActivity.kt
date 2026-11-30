@@ -1400,8 +1400,9 @@ class WritingActivity : Activity() {
 
     /** The strip's magnifier, or a tap on the query in the find bar: asks for the words to find. */
     private fun askForFind() {
-        // Not before the document is on screen, and not over another window (a style popup, the page menu).
-        if (!documentShown || dialogOpen || pen.isWriting || screenPenDown || pageChangeUnderWay) return
+        // Not before the document is on screen, not over another window (a style popup, the page menu),
+        // and not while fingers are zooming or moving the page.
+        if (!documentShown || dialogOpen || pen.isWriting || screenPenDown || fingerGesture || pageChangeUnderWay) return
         windowsOpen++
         pausePenAndRedraw()
         val input = EditText(this).apply {

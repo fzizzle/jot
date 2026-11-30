@@ -172,6 +172,6 @@ With the first hit three pages on, tapping **Find** gave three `show: pause fast
 
 On an image-only page, `Page.search` returned a non-null array of size 0. Calling `StructuredText.search` on text kept from a page stopped the debug build with `JNI DETECTED ERROR IN APPLICATION … invalid JNI transition frame reference`.
 
-The search takes less time than the screen updates, so the plan keeps the way pages are searched. Keeping each page's text would save about 0.06 s and would rely on the MuPDF call that stopped the build. Shorter worker turns would save at most 34 ms. The plan leaves both out.
+The search takes less time than the screen updates, so the [plan for a calmer find](plans/2026-11-30-find-fewer-updates.md) keeps the way pages are searched. Keeping each page's text would save about 0.06 s and would rely on the MuPDF call that stopped the build. Shorter worker turns would save at most 34 ms. That plan leaves both out.
 
-The code also shows why opening or closing the bar zooms the page out. The bar changes the page view's height, so `PageView.onSizeChanged` builds a new `Viewport` at normal size. Task 4 covers this.
+The code also shows why opening or closing the bar zooms the page out. The bar changes the page view's height, so `PageView.onSizeChanged` builds a new `Viewport` at normal size. Task 4 of that plan keeps the zoom.

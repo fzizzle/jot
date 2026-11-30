@@ -37,7 +37,8 @@ class FindCheck {
                     hits += file.searchPage(page, word).size
                     perPage[page] = SystemClock.elapsedRealtimeNanos() - start
                 }
-                val fiveInARow = (0..perPage.size - 5).maxOf { from -> (from until from + 5).sumOf { perPage[it] } }
+                // A file of fewer than five pages is one turn, all of it.
+                val fiveInARow = (0..perPage.size - 5).maxOfOrNull { from -> (from until from + 5).sumOf { perPage[it] } } ?: perPage.sum()
                 log(
                     "as the app does it, \"$word\": pages=${file.pageCount} hits=$hits total=${ms(perPage.sum())} " +
                         "median page=${ms(perPage.sorted()[perPage.size / 2])} slowest page=${ms(perPage.max())} slowest five in a row=${ms(fiveInARow)}",
@@ -59,8 +60,11 @@ class FindCheck {
                     loaded.destroy()
                 }
                 reading[page] = SystemClock.elapsedRealtimeNanos() - start
-                letters += text.asText().length
-                text.destroy()
+                try {
+                    letters += text.asText().length
+                } finally {
+                    text.destroy()
+                }
             }
             log("reading the text: total=${ms(reading.sum())} slowest page=${ms(reading.max())} letters=$letters")
         } finally {
