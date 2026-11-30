@@ -424,7 +424,12 @@ class ViewportTest {
     @Test fun resizedStaysInsideThePage() {
         val v = viewport()
         v.zoomAround(3f, 1860f, 2300f)
-        val part = v.resized(1860, 2217).visiblePagePart()
-        assertTrue("$part", part.x1 <= 612 + 1 && part.y1 <= 792 + 1)
+        val r = v.resized(1860, 2217)
+        assertEquals(3f, r.zoom, 1e-4f)
+        // The page's own corner is still in the view's corner: not short of it, not past it.
+        // (visiblePagePart is cut to the page, so it couldn't tell.)
+        val corner = r.screenToPage(1860f, 2217f)
+        assertEquals(612f, corner.x, 1f)
+        assertEquals(792f, corner.y, 1f)
     }
 }
