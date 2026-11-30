@@ -92,16 +92,20 @@ object TestPdfs {
     }
 
     fun imageOnly(dir: File): File {
-        val pdf = android.graphics.pdf.PdfDocument()
+        val png = redBluePng(20, 20)
+        val image = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
         try {
-            val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(200, 200, 1).create())
-            val png = redBluePng(20, 20)
-            val image = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
-            page.canvas.drawBitmap(image, 50f, 50f, null)
-            pdf.finishPage(page)
-            return File.createTempFile("scan", ".pdf", dir).also { it.outputStream().use(pdf::writeTo) }
+            val pdf = android.graphics.pdf.PdfDocument()
+            try {
+                val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(200, 200, 1).create())
+                page.canvas.drawBitmap(image, 50f, 50f, null)
+                pdf.finishPage(page)
+                return File.createTempFile("scan", ".pdf", dir).also { it.outputStream().use(pdf::writeTo) }
+            } finally {
+                pdf.close()
+            }
         } finally {
-            pdf.close()
+            image.recycle()
         }
     }
 

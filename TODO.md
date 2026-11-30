@@ -29,7 +29,7 @@ Plan, done on the branch `test-fixes`: [tests that check what they claim](docs/s
 - [ ] A symlinked parent folder gets past the library boundary check, so a delete can reach files outside the library. (As)
 - [ ] `onPause()` queues the Continue picture ahead of `saveNow()`. If that save switches to a conflict copy, Continue and the library still point at the original file. (Ar full, Ne)
 - [ ] Pen on the notification shade or power menu can draw or erase on the page underneath, because fast ink stays on when the window loses focus. (Ar full)
-- [ ] Page turn, go-to-page, undo/redo, the page menu and paste don't check for a stroke in progress, so a palm tap can turn the page or cut a stroke short. (Ar full)
+- [ ] Page turn, go-to-page, undo/redo, the page menu and paste don't check for a stroke in progress, so a palm tap can turn the page or cut a stroke short. A Find jump shares the narrow gap where a stroke can start between the busy check and the show. Cover it in the same fix. (Ar full)
 - [ ] Two almost identical points in a stroke can write `NaN` into the saved PDF; `StrokeCodec` and `ItemCodec` also accept `NaN`, `Infinity` and a width of zero or less. (Ar, Ne)
 - [ ] Delete counts files when the dialog opens but deletes whatever is there on confirm, including files added in between. (As, idea)
 

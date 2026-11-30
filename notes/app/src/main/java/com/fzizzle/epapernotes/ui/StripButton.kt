@@ -165,6 +165,7 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
         when (glyph) {
             Glyph.CLOSE -> {
                 val d = s * 0.16f
+                ink.style = Paint.Style.STROKE
                 ink.strokeWidth = s * 0.07f
                 canvas.drawLine(cx - d, cy - d, cx + d, cy + d, ink)
                 canvas.drawLine(cx + d, cy - d, cx - d, cy + d, ink)

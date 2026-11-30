@@ -200,6 +200,7 @@ How `startFind` runs now:
 - **Shorter worker turns for the search.** Five pages take 34 ms at worst on the test copy. Worth another look only for a file whose `FindCheck` shows a far slower run.
 - **Typing in the bar instead of a dialog.** The owner hasn't asked for it; it changes how the bar, the keyboard and fast-ink meet. Its own design first.
 - **"Go to page" and the held arrows.** They show a far page twice in the same way; `jumpTo` would serve them too. Left as they are until the owner has seen it work for find.
+- **A jump with Trim margins on** can still show twice on a page that has yet to be measured, as Go to page does. It shows the whole page first, then fits to its printed area. The readiness check can know the trimmed width only once the page is measured.
 - **× on an upright A4 page** can still show twice when the picture at the bar-less size has gone. Holding that show would leave the pen's mapping ahead of the panel for a moment.
 - **The bar laid over the page instead of above it** (no change of the page's size at all). It would hide the top 83 px of a page fitted by height: a title, with Trim margins on.
 

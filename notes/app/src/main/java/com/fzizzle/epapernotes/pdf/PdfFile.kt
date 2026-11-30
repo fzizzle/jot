@@ -1,6 +1,5 @@
 package com.fzizzle.epapernotes.pdf
 
-import com.artifex.mupdf.fitz.StructuredText
 import android.graphics.Bitmap
 import android.util.SizeF
 import com.artifex.mupdf.fitz.ColorSpace
@@ -14,6 +13,7 @@ import com.artifex.mupdf.fitz.PDFPage
 import com.artifex.mupdf.fitz.Pixmap
 import com.artifex.mupdf.fitz.Rect
 import com.artifex.mupdf.fitz.RectI
+import com.artifex.mupdf.fitz.StructuredText
 import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import com.fzizzle.epapernotes.doc.AddItems
 import com.fzizzle.epapernotes.doc.Change
