@@ -430,7 +430,7 @@ class PageView(context: Context) : View(context) {
         inFlight.keys.filter { it.first == page }.forEach {
             inFlight.remove(it)
             quietRenders.remove(it)
-            awaitedRenders.remove(it)
+            // A jump waiting on it (readyFor) is still told when it comes: pageRendered, renderFailed.
             dropped += it
         }
     }
@@ -580,7 +580,11 @@ class PageView(context: Context) : View(context) {
 
     /** Rendering failed (a damaged page, say). Forget it, so it's asked for again next time. UI thread. */
     fun renderFailed(page: Int, widthPx: Int) {
-        if (dropped.remove(page to widthPx)) return
+        if (dropped.remove(page to widthPx)) {
+            // As in pageRendered: a jump that waited on a dropped picture is still told.
+            if (awaitedRenders.remove(page to widthPx)) onPictureReady(page)
+            return
+        }
         inFlight.remove(page to widthPx)
         quietRenders.remove(page to widthPx)
         val awaited = awaitedRenders.remove(page to widthPx)
@@ -602,13 +606,15 @@ class PageView(context: Context) : View(context) {
     /** The view changed size, for instance the tablet turned: refit the same page. */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // Pictures a jump waits on (readyFor) were asked for at the old size: forgotten at any
+        // change of size, to no size too.
+        awaitedRenders.clear()
         val old = viewport ?: return
         if (w == 0 || h == 0) return
         dropPatch()
         // The page refits anyway, so boxes waiting for a page turn come in now too.
         fitWaiting = false
         forgetRefit()
-        awaitedRenders.clear()
         viewport = Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
         invalidate()
         onViewportChanged()
@@ -620,6 +626,8 @@ class PageView(context: Context) : View(context) {
         if (dropped.remove(page to widthPx)) {
             // Asked for before the page was left or rotated: never shown, so its memory goes back at once.
             bitmap.recycle()
+            // A jump that waited on it is told all the same, and goes on without the picture.
+            if (awaitedRenders.remove(page to widthPx)) onPictureReady(page)
             return
         }
         val awaited = awaitedRenders.remove(page to widthPx)

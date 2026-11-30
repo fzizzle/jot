@@ -112,6 +112,29 @@ class PageViewJumpTest {
         }
     }
 
+    /** A page rotated (or left with new ink) while its picture is awaited: that picture is thrown away when it comes, and the jump is still told. */
+    @Test fun aPictureDroppedWhileAwaitedStillAnswers() {
+        instrumentation.runOnMainSync {
+            val h = newHarness()
+            assertFalse(h.view.readyFor(2))
+            val thatWidth = h.requests.single().second
+            h.view.pageRotated(2)
+            val dropped = tinyBitmap()
+            h.view.pageRendered(2, thatWidth, dropped)
+            assertTrue(dropped.isRecycled)
+            assertEquals(listOf(2), h.ready)
+            h.view.release()
+
+            val failed = newHarness()
+            assertFalse(failed.view.readyFor(2))
+            val failedWidth = failed.requests.single().second
+            failed.view.pageRotated(2)
+            failed.view.renderFailed(2, failedWidth)
+            assertEquals(listOf(2), failed.ready)
+            failed.view.release()
+        }
+    }
+
     @Test fun aStaleHeldPictureIsAskedForAgain() {
         instrumentation.runOnMainSync {
             val h = newHarness()
@@ -147,6 +170,15 @@ class PageViewJumpTest {
             h2.view.pageRendered(2, w2, tinyBitmap())
             assertTrue(h2.ready.isEmpty())
             h2.view.release()
+
+            // onSizeChanged, to no size
+            val h2b = newHarness()
+            assertFalse(h2b.view.readyFor(2))
+            val w2b = h2b.requests.single().second
+            h2b.view.layout(0, 0, 0, 0)
+            h2b.view.pageRendered(2, w2b, tinyBitmap())
+            assertTrue(h2b.ready.isEmpty())
+            h2b.view.release()
 
             // dropAllRenderings
             val h3 = newHarness()
