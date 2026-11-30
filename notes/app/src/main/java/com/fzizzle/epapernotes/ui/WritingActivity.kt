@@ -475,7 +475,7 @@ class WritingActivity : Activity() {
             // One hairline between the strip and the page.
             // The line between the strip and the page, which also shows where the owner is (ProgressRule).
             addView(progressRule, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ProgressRule.HEIGHT_PX))
-            findBar = FindBar(this@WritingActivity, side, ::askForFind, { stepFind(-1) }, { stepFind(1) }, { closeFind() })
+            findBar = FindBar(this@WritingActivity, side, ::askForFind, { stepFind(-1) }, { stepFind(1) }, { closeFindWhenIdle() })
             addView(findBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, side))
             addView(pages, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             // The status bar is hidden (hideStatusBar), but a swipe can bring it back for a
@@ -663,8 +663,10 @@ class WritingActivity : Activity() {
                         handler.removeCallbacks(heldCleanRefresh)
                         heldCleanRefresh.run()
                     }
-                } else if (!findFirstShowPending && jumpWaiting != page) {
-                    // A picture may be ready before Find shows the bar and the first hit.
+                } else if (!findFirstShowPending && jumpWaiting == NO_PAGE) {
+                    // Not while Find holds its first show, nor while a jump waits, even one to
+                    // another page: the page on show may get a new picture meanwhile (the bar
+                    // changed its size), and the jump's own show is the one update.
                     showAfterErasing()
                 }
             }
@@ -1455,6 +1457,8 @@ class WritingActivity : Activity() {
         val started = SystemClock.uptimeMillis()
         val page = pages.viewport?.page ?: return
         forgetJump()
+        // The search before this one stops now, not when this one is asked for a moment later.
+        session.cancelFind()
         lastFindQuery = query
         val search = DocumentFind(query, page, pageCount)
         find = search
@@ -1467,7 +1471,7 @@ class WritingActivity : Activity() {
             whenFindIdle(search) {
                 if (!answerArrived) {
                     findFirstShowPending = false
-                    showWithoutFastInk()
+                    showPageOnShowOnce()
                 }
             }
         }
@@ -1510,7 +1514,7 @@ class WritingActivity : Activity() {
                         updateFindBar(state)
                         if (findFirstShowPending) {
                             findFirstShowPending = false
-                            showWithoutFastInk()
+                            showPageOnShowOnce()
                         } else if (jumpWaiting == NO_PAGE) {
                             val dirty = pendingOverlayPage?.takeIf { it == pages.viewport?.page }?.let {
                                 setFindPage(state, it)
@@ -1553,6 +1557,24 @@ class WritingActivity : Activity() {
             }
             handler.postAtTime(showSearching, deadline)
         }
+    }
+
+    /**
+     * A search's first show when it has no hit to show yet: the bar and the page on show, once
+     * that page's picture at its new size is here (the bar may have changed it), as for a hit.
+     */
+    private fun showPageOnShowOnce() {
+        val page = pages.viewport?.page ?: return showWithoutFastInk()
+        jumpTo(page)
+    }
+
+    /**
+     * × on the bar, or Back: the bar goes once the pen and the fingers are up. Hiding it gives the
+     * page its height back, which moves the page and the pen's mapping: never under a stroke.
+     */
+    private fun closeFindWhenIdle() {
+        val search = find ?: return
+        whenFindIdle(search) { closeFind() }
     }
 
     // A long search can answer while the owner is writing. Let the stroke finish before moving the page.
@@ -2239,7 +2261,7 @@ class WritingActivity : Activity() {
     @Deprecated("Logged for the leave timings; then the usual back.")
     override fun onBackPressed() {
         if (find != null) {
-            closeFind()
+            closeFindWhenIdle()
             return
         }
         Log.i(TAG, "leave: back")
