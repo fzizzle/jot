@@ -70,13 +70,13 @@ Checked directly against the cached jars and codebase before planning:
   - In the see-through (highlighter) branch: replaces `inkPaint.strokeWidth = style.maxWidth * pxPerPt` with `inkPaint.strokeWidth = overlayStrokeWidthPx(stroke, 1f, pxPerPt)` (which equals `stroke.widthAt(1f) * pxPerPt`).
   - In the opaque (pen) branch: uses `overlayStrokeWidthPx(stroke, p.pressure, pxPerPt)` so both branches go through the same rule.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Laptop test `OverlayStrokeWidthTest`: `aResizedHighlighterScalesItsOverlayWidth` (`Stroke(HIGHLIGHTER, ..., widthScale = 2f)` gives twice the width of `widthScale = 1f`, and `0.5f` gives half); `aPenStrokeUsesPressureAndWidthScale`.
   - Tablet test `PageViewDrawStrokeTest`: renders two horizontal highlighter strokes (`widthScale = 1f` and `widthScale = 2f`) through `PageView` onto a `Bitmap`/`Canvas` (without a PDF bitmap underneath, so only the overlay draws) and asserts the `widthScale = 2f` band's coloured pixel height is ~2× the `widthScale = 1f` band's height (today it is 1×, so this test fails before the fix).
-- [ ] **Step 2: Run** laptop test and `PageViewDrawStrokeTest` on the tablet. Expected: fails (`overlayStrokeWidthPx` missing, and `PageViewDrawStrokeTest` sees equal heights).
-- [ ] **Step 3: Fix** `PageView.drawStroke` to use `overlayStrokeWidthPx(stroke, 1f, pxPerPt)` (i.e. `stroke.widthAt(1f) * pxPerPt`).
-- [ ] **Step 4: Run** both tests. Expected: both pass.
-- [ ] **Step 5: Commit.** `git commit -m "writing: highlighter overlay respects widthScale instead of drawing at default width"`
+- [ ] **Step 2: Run** laptop test and `PageViewDrawStrokeTest` on the tablet. Expected: fails (`overlayStrokeWidthPx` missing, and `PageViewDrawStrokeTest` sees equal heights). Laptop portion complete. Tablet run pending.
+- [x] **Step 3: Fix** `PageView.drawStroke` to use `overlayStrokeWidthPx(stroke, 1f, pxPerPt)` (i.e. `stroke.widthAt(1f) * pxPerPt`).
+- [ ] **Step 4: Run** both tests. Expected: both pass. Laptop portion complete. Tablet run pending.
+- [x] **Step 5: Commit.** `git commit -m "writing: highlighter overlay respects widthScale instead of drawing at default width"`
 
 ### Task 2: Per-stroke colour, size presets, `pn4` codec, and outline colour
 
@@ -110,7 +110,7 @@ Checked directly against the cached jars and codebase before planning:
 - Updates `StrokeOutline.contentStream(stroke)`:
   - Emits `stroke.rgb()` in `"r g b rg\n"` instead of `StrokeStyle.of(stroke.kind).rgb`.
 
-- [ ] **Step 1: Failing laptop tests:**
+- [x] **Step 1: Failing laptop tests:**
   - `StrokeCodecTest`:
     - `defaultColourStillEmitsPn2OrPn3` (never `pn4` when `colour == null`).
     - `colouredStrokeEmitsPn4AndRoundTrips` (pen `#1F618D` with `widthScale = 1.5f`, highlighter `#4CE062` with `widthScale = 0.65f`).
@@ -123,10 +123,10 @@ Checked directly against the cached jars and codebase before planning:
     - `colouredStrokeSurvivesJournalRecovery` (write an `AddItems` with a `pn4` stroke to `ChangeJournal`, read back, assert `colour` and `widthScale` match).
   - `ClipboardTest`:
     - `moveResizeCopyPasteAndDuplicateKeepStrokeColour` (`Item.transformed` with `uniformScale = 1.8f`, `Clipboard.placedOn`, and `duplicateOf` all preserve `stroke.colour`).
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*StrokeCodecTest' --tests '*StrokeOutlineTest' --tests '*ItemCodecTest' --tests '*ChangeJournalTest' --tests '*ClipboardTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `StrokePresets.kt`, `Stroke.colour` / `rgb()` / `argb()`, `StrokeCodec` `pn4`, and `StrokeOutline.contentStream`.
-- [ ] **Step 4: Run** the full laptop test suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "ink: per-stroke colour, size presets, pn4 codec, and coloured stroke outlines"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*StrokeCodecTest' --tests '*StrokeOutlineTest' --tests '*ItemCodecTest' --tests '*ChangeJournalTest' --tests '*ClipboardTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `StrokePresets.kt`, `Stroke.colour` / `rgb()` / `argb()`, `StrokeCodec` `pn4`, and `StrokeOutline.contentStream`.
+- [x] **Step 4: Run** the full laptop test suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "ink: per-stroke colour, size presets, pn4 codec, and coloured stroke outlines"`
 
 ### Task 3: PDF annotations and `PageLook` verification
 
@@ -141,7 +141,7 @@ Checked directly against the cached jars and codebase before planning:
   - `drawInk` already delegates to `StrokeOutline.contentStream(stroke)`, which now writes `stroke.rgb()`.
   - `DRAWING_VERSION` stays unchanged (old strokes keep their own default colour and do not need redrawing).
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Laptop tests in `PageLookTest`:
     - `allColouredPenSwatchesKeepTheirColourUnderDarkTextAsBlack`: for Blue `#1F618D`, Red `#C0392B`, Green `#1E8449`, `darkText(argb)` is unchanged (channel spread stays above `NEARLY_GREY = 40`).
     - `allHighlighterSwatchesKeepColourAndStayLegibleAtStrongestContrast`: for every swatch in `StrokePresets.HIGHLIGHTER_COLOURS`, blend 40% over white (`0.4 * c + 0.6 * 255`); assert `darkText` at `Contrast.NORMAL` keeps the colour unchanged (not turned grey) and at `Contrast.STRONGEST` the darkest channel stays `>= 100`.
@@ -149,10 +149,10 @@ Checked directly against the cached jars and codebase before planning:
     - `colouredPenAndHighlighterRoundTripThroughSave`: saves a blue Fine pen stroke and a green Bold highlighter stroke, reopens, checks `colour` and `widthScale`, and inspects the raw PDF annotation's `/C` array matches `stroke.rgb()`.
     - `colouredPenRendersSolidInItsOwnColour`: adds a red (`#C0392B`) pen stroke, renders with `pdf.render(0, 1000)` (`drawSolid`), asserts stroke pixels are strongly red (`R > 160`, `G < 80`, `B < 70`) with no grey anti-aliased rim.
     - `colouredHighlighterRendersTranslucentInItsOwnColour`: adds a blue (`#4DB8FF`) and a pink (`#FF6B9D`) highlighter stroke over a white page with a black bar, renders, asserts pixels over white carry the expected tint and the black bar underneath stays dark.
-- [ ] **Step 2: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: `PdfFileStrokesTest` fails because `ItemAnnotations.addInk` still writes `style.rgb` into the annotation's `/C` colour array instead of `stroke.rgb()`.
-- [ ] **Step 3: Update** `ItemAnnotations.addInk` to use `stroke.rgb()`.
-- [ ] **Step 4: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "pdf: write per-stroke colour to ink annotations and verify swatches against PageLook"`
+- [ ] **Step 2: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: `PdfFileStrokesTest` fails because `ItemAnnotations.addInk` still writes `style.rgb` into the annotation's `/C` colour array instead of `stroke.rgb()`. Laptop portion complete. Tablet run pending.
+- [x] **Step 3: Update** `ItemAnnotations.addInk` to use `stroke.rgb()`.
+- [ ] **Step 4: Run** `PageLookTest` on the laptop and `PdfFileStrokesTest` on the tablet. Expected: all pass. Laptop portion complete. Tablet run pending.
+- [x] **Step 5: Commit.** `git commit -m "pdf: write per-stroke colour to ink annotations and verify swatches against PageLook"`
 
 ### Task 4: Tool state, `PenPoints`, `PenInput` live ink, and `PageView` overlay colour
 
@@ -184,17 +184,17 @@ Checked directly against the cached jars and codebase before planning:
 - Updates `PageView.drawStroke` (`main/ui/PageView.kt`):
   - Computes `val rgb = stroke.rgb()` and sets `inkPaint.color = Color.rgb((rgb[0] * 255).toInt(), (rgb[1] * 255).toInt(), (rgb[2] * 255).toInt())` (instead of `style.rgb`).
 
-- [ ] **Step 1: Failing laptop tests:**
+- [x] **Step 1: Failing laptop tests:**
   - `ToolStateTest`:
     - `penAndHighlighterKeepSeparateSizeAndColour`: setting pen to Bold Red and highlighter to Fine Green keeps both independent.
     - `liveStrokeCarriesActiveColourAndScaleForPenAndHighlighter`.
     - `eraserAndLassoIgnorePenAndHighlighterStyle`: `liveStroke(ERASER)` and `liveStroke(LASSO)` always give `LiveLine.THIN_GREY` with `widthScale = 1f`.
   - `PenPointsTest`:
     - `sizeAndColourArePassedThroughToTheStroke`: `PenPoints.toStroke(PEN, pts, widthScale = 1.5f, colour = 0x1F618D, ...)` produces a `Stroke` with `widthScale == 1.5f` and `colour == 0x1F618D`.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ToolStateTest' --tests '*PenPointsTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** the changes in `StrokeStyle.kt`, `ToolState.kt`, `PenPoints.kt`, `PenInput.kt`, `PageView.kt` (and update `WritingActivity.updatePenWidth` so the project compiles cleanly).
-- [ ] **Step 4: Run** the full laptop test suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "tools: flow per-tool size and colour through ToolState, PenPoints, PenInput and PageView"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ToolStateTest' --tests '*PenPointsTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** the changes in `StrokeStyle.kt`, `ToolState.kt`, `PenPoints.kt`, `PenInput.kt`, `PageView.kt` (and update `WritingActivity.updatePenWidth` so the project compiles cleanly).
+- [x] **Step 4: Run** the full laptop test suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "tools: flow per-tool size and colour through ToolState, PenPoints, PenInput and PageView"`
 
 ### Task 5: Strip colour indicator, persistence (`ReadingPrefs`), and style popup (`StylePopup`)
 
@@ -226,18 +226,18 @@ Checked directly against the cached jars and codebase before planning:
   - `updateStrip()`: also updates `accentColour` on the Pen and Highlighter buttons (comparing before setting so `changed` stays accurate) and sets `contentDescription` to include the active style (e.g. `"Pen, blue, medium"`).
   - `write(...)`: reads `widthScale` and `colour` from a snapshot captured at pen-down (`strokeStyle` latched beside `strokeChoice`, so changing style mid-stroke never mixes styles) and passes them to `PenPoints.toStroke(...)`.
 
-- [ ] **Step 1: Failing tablet test** in `ReadingPrefsTest`:
+- [x] **Step 1: Failing tablet test** in `ReadingPrefsTest`:
   - `penAndHighlighterStylesPersistAndDefaultCleanly`: fresh prefs read `MEDIUM` and `null` for both; setting Bold Blue pen and Fine Pink highlighter persists across a new `ReadingPrefs` instance; resetting colour to `null` clears it back to default; garbage values in prefs fall back to `MEDIUM` and `null`.
 - [ ] **Step 2: Run** `ReadingPrefsTest` on the tablet. Expected: fails to compile.
-- [ ] **Step 3: Implement** `ReadingPrefs` properties, `StripButton.accentColour`, `StylePopup.kt`, and the `WritingActivity.kt` wiring.
-- [ ] **Step 4: Run** `ReadingPrefsTest`, the whole laptop suite, and the whole tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass.
+- [x] **Step 3: Implement** `ReadingPrefs` properties, `StripButton.accentColour`, `StylePopup.kt`, and the `WritingActivity.kt` wiring.
+- [ ] **Step 4: Run** `ReadingPrefsTest`, the whole laptop suite, and the whole tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass. Laptop portion complete. Tablet run pending.
 - [ ] **Step 5: Check by hand on the tablet** (debug build, scratch PDF):
   - **Popup & strip:** tap Highlighter from Pen -> switches with no popup; tap Highlighter again -> popup opens below it; pick Green -> popup closes, Highlighter band turns green. Tap Pen -> switches to Pen; tap Pen again -> pick Blue, then Red, then Green, then Black -> selected circle takes the active colour (and wave shows it when Highlighter is selected).
   - **Live ink & Onyx 2 px floor:** write Fine, Medium and Bold pen strokes in Black, Blue, Red and Green at light, normal and firm pressure; tap another tool so saved ink replaces live ink; check whether Fine light strokes thin noticeably and confirm Medium and Bold match. Check `STROKE_STYLE_MARKER` live colour for Yellow, Green, Blue and Pink highlighters.
   - **`PageLook` & Kaleido legibility:** view all four pen colours and all four highlighters over real black slide text with `Dark text as black` ON and OFF, and at `Contrast: Normal`, `Stronger`, and `Strongest`. Confirm blue and green pen strokes remain clearly distinct from black and all four highlighters leave text legible.
   - **End-to-end survival:** lasso-move, lasso-resize, copy/paste, duplicate, undo/redo, close and reopen the PDF (and open it on a laptop PDF viewer to verify `/AP` and `/C`), and force-stop mid-session before autosave to verify journal recovery keeps colour and size.
   - Record all Kaleido swatch findings, Onyx 2 px floor observations, and `STROKE_STYLE_MARKER` live-colour behaviour in `docs/superpowers/findings-log.md`.
-- [ ] **Step 6: Commit.** `git commit -m "writing: pen and highlighter size and colour popup, strip indicator, and saved prefs"`
+- [x] **Step 6: Commit.** `git commit -m "writing: pen and highlighter size and colour popup, strip indicator, and saved prefs"`
 
 ### Task 6: Owner checklist and records
 
@@ -245,7 +245,7 @@ Checked directly against the cached jars and codebase before planning:
 - Create: `notes/TESTING-pen-styles.md`
 - Modify: `docs/superpowers/specs/2026-11-07-epaper-pdf-notes-design.md` (§3, §6.3, §8, §11), `README.md`, `TODO.md`, `docs/superpowers/findings-log.md`
 
-- [ ] **Step 1:** Write `notes/TESTING-pen-styles.md` in the style of the other checklists: second tap on Pen opens the popup, single tap from another tool does not; try Fine, Medium, Bold and Black, Blue, Red, Green; check live vs saved width on Fine and Bold; try all four highlighters (Yellow, Green, Blue, Pink) over black text at Normal and Strongest contrast with Dark text as black on; check the strip shows the active colour; resize a highlighter and a coloured pen stroke with the lasso (stays right while dragging and after redraw); copy/paste and duplicate keep colour; close and reopen Jot (last size and colour remembered, strokes kept in the PDF); open the saved PDF on a laptop viewer (colours and thicknesses match).
-- [ ] **Step 2:** Update spec §3, §6.3, §8, §11 (replacing the single-colour notes with the 3 sizes and 4 colours per tool), `README.md` ("What it does"), and `TODO.md` (tick "More pen colours" with a link to this plan).
+- [x] **Step 1:** Write `notes/TESTING-pen-styles.md` in the style of the other checklists: second tap on Pen opens the popup, single tap from another tool does not; try Fine, Medium, Bold and Black, Blue, Red, Green; check live vs saved width on Fine and Bold; try all four highlighters (Yellow, Green, Blue, Pink) over black text at Normal and Strongest contrast with Dark text as black on; check the strip shows the active colour; resize a highlighter and a coloured pen stroke with the lasso (stays right while dragging and after redraw); copy/paste and duplicate keep colour; close and reopen Jot (last size and colour remembered, strokes kept in the PDF); open the saved PDF on a laptop viewer (colours and thicknesses match).
+- [x] **Step 2:** Update spec §3, §6.3, §8, §11 (replacing the single-colour notes with the 3 sizes and 4 colours per tool), `README.md` ("What it does"), and `TODO.md` (tick "More pen colours" with a link to this plan).
 - [ ] **Step 3:** Install the release build back on the tablet (`./gradlew :app:installRelease`).
-- [ ] **Step 4: Commit.** `git commit -m "writing: pen and highlighter styles owner checklist and records"`
+- [x] **Step 4: Commit.** `git commit -m "writing: pen and highlighter styles owner checklist and records"`

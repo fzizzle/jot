@@ -4,9 +4,28 @@ import com.fzizzle.epapernotes.geometry.Affine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import com.fzizzle.epapernotes.ink.StrokeKind
+import com.fzizzle.epapernotes.ink.StrokeSize
 import org.junit.Test
 
 class ToolStateTest {
+    @Test fun penAndHighlighterKeepSeparateSizeAndColour() {
+        val state = ToolState().apply {
+            penSize = StrokeSize.BOLD
+            penColour = 0xc0392b
+            highlighterSize = StrokeSize.FINE
+            highlighterColour = 0x4ce062
+        }
+        assertEquals(1.5f, state.widthScaleFor(StrokeKind.PEN), 0f)
+        assertEquals(.65f, state.widthScaleFor(StrokeKind.HIGHLIGHTER), 0f)
+        assertEquals(0xc0392b, state.colourFor(StrokeKind.PEN))
+        assertEquals(0x4ce062, state.colourFor(StrokeKind.HIGHLIGHTER))
+        assertEquals(LiveStroke(LiveLine.PEN, 0xffc0392b.toInt(), 1.5f), state.liveStroke(Tool.PEN))
+        assertEquals(LiveStroke(LiveLine.HIGHLIGHTER, 0xff4ce062.toInt(), .65f), state.liveStroke(Tool.HIGHLIGHTER))
+        for (tool in listOf(Tool.ERASER, Tool.LASSO))
+            assertEquals(LiveStroke(LiveLine.THIN_GREY, 0xff888888.toInt(), 1f), state.liveStroke(tool))
+    }
+
     @Test fun buttonOneMeansLassoOnlyForThatStroke() {
         val s = ToolState()
         assertEquals(Tool.LASSO, s.strokeTool(PenButton.LASSO_BUTTON))

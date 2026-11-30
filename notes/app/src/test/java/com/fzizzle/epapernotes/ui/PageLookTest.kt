@@ -1,11 +1,29 @@
 package com.fzizzle.epapernotes.ui
 
+import com.fzizzle.epapernotes.ink.StrokePresets
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PageLookTest {
+    @Test fun allColouredPenSwatchesKeepTheirColourUnderDarkTextAsBlack() {
+        for (swatch in StrokePresets.PEN_COLOURS) {
+            val pixel = 0xff000000.toInt() or swatch.rgb
+            assertEquals(swatch.name, pixel, darkText(pixel))
+        }
+    }
+
+    @Test fun allHighlighterSwatchesKeepColourAndStayLegibleAtStrongestContrast() {
+        for (swatch in StrokePresets.HIGHLIGHTER_COLOURS) {
+            fun blended(shift: Int) = (153f + .4f * ((swatch.rgb shr shift) and 255)).toInt()
+            val pixel = argb(255, blended(16), blended(8), blended(0))
+            assertEquals(swatch.name, pixel, darkText(pixel))
+            val strong = darkText(pixel, Contrast.STRONGEST)
+            assertTrue(swatch.name, listOf(16, 8, 0).all { ((strong shr it) and 255) >= 100 })
+        }
+    }
+
 
     private fun argb(a: Int, r: Int, g: Int, b: Int) = (a shl 24) or (r shl 16) or (g shl 8) or b
 

@@ -7,6 +7,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PenPointsTest {
+    @Test fun sizeAndColourArePassedThroughToTheStroke() {
+        val (_, stroke) = PenPoints.toStroke(StrokeKind.PEN, 2f, listOf(floatArrayOf(1f, 2f, 3f)), toPdf,
+            widthScale = 1.5f, colour = 0x1f618d)!!
+        assertEquals(1.5f, stroke.widthScale, 0f)
+        assertEquals(0x1f618d, stroke.colour)
+        assertEquals(1.2f, stroke.minWidth!!, .001f)
+    }
+
     /** A pretend screen: page 0 above y=1000, page 1 below; PDF point = screen pixel / 2. */
     private val toPdf = { x: Float, y: Float -> (if (y < 1000) 0 else 1) to Pt(x / 2, y / 2) }
 

@@ -1,6 +1,7 @@
 package com.fzizzle.epapernotes.ui
 
 import android.content.Context
+import com.fzizzle.epapernotes.ink.StrokeSize
 
 /**
  * How the owner likes pages shown, kept between documents in the app's own preferences.
@@ -8,6 +9,27 @@ import android.content.Context
  */
 class ReadingPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("reading", Context.MODE_PRIVATE)
+
+    var penSize: StrokeSize
+        get() = size("penSize")
+        set(value) = prefs.edit().putString("penSize", value.name).apply()
+
+    var penColour: Int?
+        get() = colour("penColour")
+        set(value) = prefs.edit().putInt("penColour", value ?: -1).apply()
+
+    var highlighterSize: StrokeSize
+        get() = size("highlighterSize")
+        set(value) = prefs.edit().putString("highlighterSize", value.name).apply()
+
+    var highlighterColour: Int?
+        get() = colour("highlighterColour")
+        set(value) = prefs.edit().putInt("highlighterColour", value ?: -1).apply()
+
+    private fun size(key: String) =
+        StrokeSize.entries.firstOrNull { it.name == prefs.all[key] } ?: StrokeSize.MEDIUM
+
+    private fun colour(key: String) = (prefs.all[key] as? Int)?.takeIf { it in 0..0xffffff }
 
     /** How much darker the page is drawn on screen ([Contrast]). Normal until chosen. */
     var contrast: Contrast

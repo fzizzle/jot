@@ -36,6 +36,7 @@ import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.ink.ImageItem
 import com.fzizzle.epapernotes.ink.Item
 import com.fzizzle.epapernotes.ink.ItemIds
+import com.fzizzle.epapernotes.ink.StrokePresets
 import com.fzizzle.epapernotes.ink.StrokeKind
 import com.fzizzle.epapernotes.ink.transformed
 import com.fzizzle.epapernotes.pdf.PdfFile
@@ -46,7 +47,6 @@ import com.fzizzle.epapernotes.tools.Tool
 import com.fzizzle.epapernotes.tools.duplicateOf
 import com.fzizzle.epapernotes.tools.onPage
 import com.fzizzle.epapernotes.tools.ToolState
-import com.fzizzle.epapernotes.tools.liveLine
 import com.fzizzle.epapernotes.tools.placedOn
 import com.fzizzle.epapernotes.ui.StripButton.Glyph
 import java.io.ByteArrayOutputStream
@@ -182,8 +182,10 @@ class WritingActivity : Activity() {
      * it's held at touch-down (spec §6.3). Onyx's pen-down and Android's touch-down race by a
      * few ms (probe results §4), so both latch it; the touch-down carries the button for sure.
      */
-    @Volatile private var penChoice = PenButton.NONE to Tool.PEN
-    @Volatile private var strokeChoice: Pair<PenButton, Tool>? = null
+    private data class PenChoice(val button: PenButton, val tool: Tool, val widthScale: Float, val colour: Int?)
+    @Volatile private var penChoice = PenChoice(PenButton.NONE, Tool.PEN, 1f, null)
+    @Volatile private var strokeChoice: PenChoice? = null
+    private var screenStrokeChoice = penChoice
 
     /**
      * Pages with a change on its way that the page view can't show by itself, like an erase.
@@ -360,6 +362,10 @@ class WritingActivity : Activity() {
         // path is kept in the saved state ([onSaveInstanceState]) and read back first.
         path = savedInstanceState?.getString(STATE_PATH) ?: intent.getStringExtra(EXTRA_PATH) ?: return finish()
         lastPages = LastPageStore(this)
+        toolState.penSize = readingPrefs.penSize
+        toolState.penColour = readingPrefs.penColour
+        toolState.highlighterSize = readingPrefs.highlighterSize
+        toolState.highlighterColour = readingPrefs.highlighterColour
         contrast = readingPrefs.contrast
         darkTextAsBlack = readingPrefs.darkTextAsBlack
         trimMargins = readingPrefs.trimMargins
@@ -394,8 +400,8 @@ class WritingActivity : Activity() {
             }
         button(left, Glyph.BACK, "Back to the list", gaps = 0) { leave() }
         toolButtons = mapOf(
-            Tool.PEN to button(island, Glyph.PEN, "Pen") { choose(Tool.PEN) },
-            Tool.HIGHLIGHTER to button(island, Glyph.HIGHLIGHTER, "Highlighter") { choose(Tool.HIGHLIGHTER) },
+            Tool.PEN to button(island, Glyph.PEN, "Pen") { tapInkTool(Tool.PEN) },
+            Tool.HIGHLIGHTER to button(island, Glyph.HIGHLIGHTER, "Highlighter") { tapInkTool(Tool.HIGHLIGHTER) },
             Tool.ERASER to button(island, Glyph.ERASER, "Eraser") { choose(Tool.ERASER) },
             Tool.LASSO to button(island, Glyph.LASSO, "Lasso select") { choose(Tool.LASSO) },
             Tool.SNIP to button(island, Glyph.SNIP, "Snip", gaps = 0) { choose(Tool.SNIP) },
@@ -916,7 +922,9 @@ class WritingActivity : Activity() {
 
     /** UI thread: whenever the chosen tool or the held button changes. Also sets the live line to match. */
     private fun publishPenChoice() {
-        penChoice = hoverButton to toolState.strokeTool(hoverButton)
+        val tool = toolState.strokeTool(hoverButton)
+        val kind = if (tool == Tool.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
+        penChoice = PenChoice(hoverButton, tool, toolState.widthScaleFor(kind), toolState.colourFor(kind))
         updatePenWidth()
     }
 
@@ -933,7 +941,8 @@ class WritingActivity : Activity() {
      */
     private fun onPenStroke(points: List<FloatArray>) {
         val (page, screenToPdf, numberedUnder) = strokeMapping ?: penMapping ?: return
-        val (button, tool) = strokeChoice ?: penChoice
+        val choice = strokeChoice ?: penChoice
+        val (button, tool) = choice
         if (!onyxOwnsStroke) {
             // Fast-ink was paused and the screen had the pen (a selection, snip or paste) when
             // this stroke began: Onyx drew nothing, and the screen has handled it already.
@@ -954,7 +963,7 @@ class WritingActivity : Activity() {
             Log.i(TAG, "stroke came during a page change: recorded, the session puts it on its page")
         }
         when (tool) {
-            Tool.PEN, Tool.HIGHLIGHTER -> write(page, screenToPdf, tool, points, numberedUnder)
+            Tool.PEN, Tool.HIGHLIGHTER -> write(page, screenToPdf, choice, points, numberedUnder)
             Tool.ERASER -> erase(page, points.map { screenToPdf.map(Pt(it[0], it[1])) }, numberedUnder)
             Tool.LASSO -> lasso(page, screenToPdf, points, numberedUnder)
             Tool.SNIP -> Unit // fast-ink is off while snipping (ToolState.fastInkOn): the selection layer has it
@@ -973,11 +982,12 @@ class WritingActivity : Activity() {
      *
      * [numberedUnder]: the session's page numbering when the stroke began (see [penMapping]).
      */
-    private fun write(page: Int, screenToPdf: Affine, tool: Tool, points: List<FloatArray>, numberedUnder: Int) {
-        val kind = if (tool == Tool.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
+    private fun write(page: Int, screenToPdf: Affine, choice: PenChoice, points: List<FloatArray>, numberedUnder: Int) {
+        val kind = if (choice.tool == Tool.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
         // The zoom the stroke was written at, from the same mapping its points go through.
         val pxPerPt = 1f / screenToPdf.uniformScale()
-        val (_, stroke) = PenPoints.toStroke(kind, pxPerPt, points) { x, y -> page to screenToPdf.map(Pt(x, y)) } ?: return
+        val (_, stroke) = PenPoints.toStroke(kind, pxPerPt, points, { x, y -> page to screenToPdf.map(Pt(x, y)) },
+            widthScale = choice.widthScale, colour = choice.colour) ?: return
         val placed = session.addStroke(page, stroke, numberedUnder)
         runOnUiThread {
             // A page was added or removed since the stroke began: [page] is an old number. The
@@ -1226,13 +1236,14 @@ class WritingActivity : Activity() {
 
         override fun traced(button: PenButton, points: List<FloatArray>) {
             val (page, screenToPdf, numberedUnder) = screenStrokeMapping ?: penMapping ?: return
-            val tool = toolState.strokeTool(button)
+            val choice = screenStrokeChoice
+            val tool = choice.tool
             Log.i(TAG, "stroke page=$page tool=$tool button=$button points=${points.size} (traced, fast-ink off)")
             val pdf by lazy { points.map { screenToPdf.map(Pt(it[0], it[1])) } }
             when (tool) {
                 // Written in the moment before fast-ink came back, say just after letting go of
                 // a selection: ink like any other, recorded the way an Onyx stroke is.
-                Tool.PEN, Tool.HIGHLIGHTER -> write(page, screenToPdf, tool, points, numberedUnder)
+                Tool.PEN, Tool.HIGHLIGHTER -> write(page, screenToPdf, choice, points, numberedUnder)
                 Tool.ERASER -> erase(page, pdf, numberedUnder)
                 Tool.LASSO -> lasso(page, screenToPdf, points, numberedUnder)
                 Tool.SNIP -> Unit // the snip tool never traces: the layer has its rectangle
@@ -1345,6 +1356,7 @@ class WritingActivity : Activity() {
         if (!screenStroke) return@screen false
         if (m == MotionEvent.ACTION_DOWN) {
             screenPenDown = true
+            screenStrokeChoice = penChoice
             screenStrokeMapping = penMapping // with its numbering
             handler.removeCallbacks(retryShow)
         }
@@ -1850,6 +1862,37 @@ class WritingActivity : Activity() {
         showProgressIfSafe() // a tick held back while fast-ink was on
     }
 
+    private fun tapInkTool(tool: Tool) {
+        if (tool != toolState.chosen || toolState.hasSelection || toolState.pasteArmed) {
+            choose(tool)
+            return
+        }
+        if (pen.isWriting || screenPenDown || dialogOpen || pageChangeUnderWay) return
+        val kind = if (tool == Tool.PEN) StrokeKind.PEN else StrokeKind.HIGHLIGHTER
+        windowsOpen++
+        pausePenAndRedraw()
+        showStylePopup(this, toolButtons.getValue(tool), kind, toolState.sizeFor(kind), toolState.colourFor(kind),
+            onDismiss = {
+                windowsOpen--
+                handler.removeCallbacks(resumeFastInk)
+                handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
+            },
+        ) { size, colour ->
+            if (tool == Tool.PEN) {
+                toolState.penSize = size
+                toolState.penColour = colour
+                readingPrefs.penSize = size
+                readingPrefs.penColour = colour
+            } else {
+                toolState.highlighterSize = size
+                toolState.highlighterColour = colour
+                readingPrefs.highlighterSize = size
+                readingPrefs.highlighterColour = colour
+            }
+            toolChosen()
+        }
+    }
+
     /** Choosing a tool lets go of the selection and cancels an armed paste. */
     private fun choose(newTool: Tool) {
         if (toolState.hasSelection) letGo()
@@ -1871,9 +1914,24 @@ class WritingActivity : Activity() {
      */
     private fun updateStrip(): Boolean {
         val shown = toolState.chosen
-        val changed = toolButtons.any { (tool, button) -> button.isSelected != (tool == shown) } ||
+        var changed = toolButtons.any { (tool, button) -> button.isSelected != (tool == shown) } ||
             pasteButton.isEnabled != toolState.showPaste || pasteButton.isSelected != toolState.pasteArmed
-        toolButtons.forEach { (tool, button) -> button.isSelected = tool == shown }
+        toolButtons.forEach { (tool, button) ->
+            button.isSelected = tool == shown
+            if (tool == Tool.PEN || tool == Tool.HIGHLIGHTER) {
+                val kind = if (tool == Tool.PEN) StrokeKind.PEN else StrokeKind.HIGHLIGHTER
+                val colour = toolState.colourFor(kind)
+                val accent = colour?.let { 0xff000000.toInt() or it }
+                if (accent != button.accentColour) {
+                    button.accentColour = accent
+                    changed = true
+                }
+                val label = if (tool == Tool.PEN) "Pen" else "Highlighter"
+                val swatch = StrokePresets.swatchName(kind, colour).lowercase()
+                val description = "$label, $swatch, ${toolState.sizeFor(kind).label.lowercase()}"
+                if (button.contentDescription != description) button.contentDescription = description
+            }
+        }
         pasteButton.isEnabled = toolState.showPaste
         pasteButton.isSelected = toolState.pasteArmed
         return changed
@@ -1905,7 +1963,7 @@ class WritingActivity : Activity() {
      */
     private fun updatePenWidth() {
         val v = pages.viewport
-        pen.setLiveLine(liveLine(penChoice.second), v?.pxPerPt() ?: 1f)
+        pen.setLiveLine(toolState.liveStroke(penChoice.tool), v?.pxPerPt() ?: 1f)
     }
 
     /** ← in the strip. Leaving is timed from here or the back key (the "leave:" logs). */

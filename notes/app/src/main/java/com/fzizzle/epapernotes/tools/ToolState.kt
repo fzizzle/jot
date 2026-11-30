@@ -1,5 +1,11 @@
 package com.fzizzle.epapernotes.tools
 
+import com.fzizzle.epapernotes.ink.StrokeKind
+import com.fzizzle.epapernotes.ink.StrokePresets
+import com.fzizzle.epapernotes.ink.StrokeSize
+
+data class LiveStroke(val line: LiveLine, val argb: Int, val widthScale: Float)
+
 enum class Tool { PEN, HIGHLIGHTER, ERASER, LASSO, SNIP }
 
 /** Which side button is held when the pen touches down (spec §6.3). */
@@ -17,6 +23,23 @@ fun liveLine(tool: Tool): LiveLine = when (tool) {
 
 /** The tool rules in one place. UI thread only. */
 class ToolState {
+    var penSize = StrokeSize.MEDIUM
+    var highlighterSize = StrokeSize.MEDIUM
+    var penColour: Int? = null
+    var highlighterColour: Int? = null
+
+    fun sizeFor(kind: StrokeKind) = if (kind == StrokeKind.PEN) penSize else highlighterSize
+    fun widthScaleFor(kind: StrokeKind) = sizeFor(kind).scaleFor(kind)
+    fun colourFor(kind: StrokeKind) = if (kind == StrokeKind.PEN) penColour else highlighterColour
+
+    fun liveStroke(tool: Tool): LiveStroke {
+        val line = liveLine(tool)
+        if (line == LiveLine.THIN_GREY) return LiveStroke(line, 0xff888888.toInt(), 1f)
+        val kind = if (line == LiveLine.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
+        val colour = colourFor(kind) ?: StrokePresets.defaultColour(kind)
+        return LiveStroke(line, 0xff000000.toInt() or colour, widthScaleFor(kind))
+    }
+
     private var beforeSnip = Tool.PEN
 
     var chosen: Tool = Tool.PEN

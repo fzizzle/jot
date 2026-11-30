@@ -124,7 +124,7 @@ internal class ItemAnnotations(private val doc: PDFDocument) {
         // themselves. MuPDF's ink-list API works in its page space, not PDF space.
         val toPageSpace = p.transform
         annot.setInkList(arrayOf(stroke.points.map { Point(it.x, it.y).transform(toPageSpace) }.toTypedArray()))
-        annot.setColor(style.rgb)
+        annot.setColor(stroke.rgb())
         annot.setOpacity(style.opacity)
         // One width for all of it, so a middling pressure's: about 2.4 pt for the pen.
         annot.setBorderWidth(stroke.widthAt(0.7f))

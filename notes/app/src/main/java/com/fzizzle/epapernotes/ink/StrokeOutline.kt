@@ -45,9 +45,9 @@ object StrokeOutline {
 
     /** PDF content-stream operators, in PDF user space. */
     fun contentStream(stroke: Stroke): String {
-        val style = StrokeStyle.of(stroke.kind)
+        val rgb = stroke.rgb()
         val out = StringBuilder()
-        out.append("${colour(style.rgb[0])} ${colour(style.rgb[1])} ${colour(style.rgb[2])} rg\n")
+        out.append("${colour(rgb[0])} ${colour(rgb[1])} ${colour(rgb[2])} rg\n")
 
         val pts = withoutRepeats(stroke.points)
         if (pts.size == 1) {

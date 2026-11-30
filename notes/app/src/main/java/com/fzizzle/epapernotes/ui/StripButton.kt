@@ -14,7 +14,7 @@ import android.view.View
  * time.
  *
  * A tool button shows the mark its tool makes: the pen a stroke that thins out, the
- * highlighter a short yellow band, the only colour in the strip. The selected tool, and any
+ * highlighter a short band in its ink colour. The selected tool, and any
  * button while it's pressed, is drawn inverted (black tile, white mark), which reads at a
  * glance on e-ink. The eraser, lasso and snip show what they leave or take: a tilted block, a
  * dashed loop, a dashed rectangle. Paste is inverted too while it's armed. The library's top bar
@@ -33,6 +33,13 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
     var glyph: Glyph = glyph
         set(value) {
             if (value == field) return
+            field = value
+            invalidate()
+        }
+
+    var accentColour: Int? = null
+        set(value) {
+            if (field == value) return
             field = value
             invalidate()
         }
@@ -141,7 +148,7 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
         if (inverted && onIsland) {
             // The circle sits just inside the capsule, the same distance from its top and bottom.
             ink.style = Paint.Style.FILL
-            ink.color = Color.BLACK
+            ink.color = if (glyph == Glyph.PEN) accentColour ?: Color.BLACK else Color.BLACK
             canvas.drawCircle(cx, cy, s * 0.4f, ink)
         } else if (inverted) {
             canvas.drawColor(Color.BLACK)
@@ -180,10 +187,11 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
             }
             Glyph.PEN -> {
                 ink.style = Paint.Style.FILL
+                if (!inverted && isEnabled) ink.color = accentColour ?: Color.BLACK
                 canvas.drawPath(penMark, ink)
             }
             Glyph.HIGHLIGHTER -> {
-                // A short band with a chisel-cut end, in the highlighter's own yellow.
+                // A short band with a chisel-cut end, in the highlighter's colour.
                 path.reset()
                 path.moveTo(cx - s * 0.3f, cy - s * 0.1f)
                 path.lineTo(cx + s * 0.22f, cy - s * 0.1f)
@@ -191,7 +199,7 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
                 path.lineTo(cx - s * 0.3f, cy + s * 0.1f)
                 path.close()
                 ink.style = Paint.Style.FILL
-                ink.color = HIGHLIGHTER_YELLOW
+                ink.color = accentColour ?: HIGHLIGHTER_YELLOW
                 canvas.drawPath(path, ink)
                 ink.style = Paint.Style.STROKE
                 ink.strokeWidth = 2f

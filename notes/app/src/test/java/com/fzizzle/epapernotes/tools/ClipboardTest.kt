@@ -2,6 +2,7 @@ package com.fzizzle.epapernotes.tools
 
 import com.fzizzle.epapernotes.geometry.Affine
 import com.fzizzle.epapernotes.geometry.Pt
+import com.fzizzle.epapernotes.ink.transformed
 import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.ink.ImageItem
 import com.fzizzle.epapernotes.ink.InkItem
@@ -13,6 +14,17 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class ClipboardTest {
+    @Test fun moveResizeCopyPasteAndDuplicateKeepStrokeColour() {
+        val coloured = stroke.copy(stroke = stroke.stroke.copy(colour = 0x1f618d))
+        val resized = coloured.transformed(Affine.scale(1.8f), 1.8f)
+        val pasted = Clipboard(listOf(resized), unrotated).placedOn(unrotated.inverse(), Pt(300f, 400f)).single()
+        val copy = duplicateOf(listOf(pasted), unrotated, 600f, 800f).single()
+        for (item in listOf(resized, pasted, copy)) {
+            assertEquals(0x1f618d, (item as InkItem).stroke.colour)
+            assertEquals(1.8f, item.stroke.widthScale, 0f)
+        }
+    }
+
     // MediaBox 0 0 600 800. Unrotated: y flips. /Rotate 90: MuPDF's [0 1 1 0 0 0].
     private val unrotated = Affine(1f, 0f, 0f, -1f, 0f, 800f)
     private val rotated90 = Affine(0f, 1f, 1f, 0f, 0f, 0f)
