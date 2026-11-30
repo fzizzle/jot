@@ -68,7 +68,7 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - Adds `fun withText(dir: File, pageLines: List<List<String>>, cropBox: Box? = null, rotate: Int = 0): File`: builds a valid PDF with Helvetica (`/F1` Type1 standard font) writing each line of text onto its page at known positions, with optional `/CropBox` and `/Rotate`.
   - Adds `fun imageOnly(dir: File): File`: a one-page PDF containing only a drawn PNG image and no text operators, standing in for a scanned page.
 
-- [ ] **Step 1: Failing tablet tests** in `PdfFileSearchTest`:
+- [x] **Step 1: Failing tablet tests** in `PdfFileSearchTest`:
   - `findsTextAndBoxesLandOnRenderedPixels`: builds a PDF with `"Thermodynamics"` at a known spot; `searchPage(0, "thermo")` returns 1 hit with 1 box; renders the page at 1 px/pt and checks that dark pixels lie inside that box's pixel coordinates.
   - `ignoresCaseAndDiacritics`: page with `"Résumé"` matches `"resume"` and `"RÉSUMÉ"`.
   - `wrappedMatchStaysOneHitWithTwoBoxes`: two lines `"electro"` and `"magnetism"` (or a two-word phrase `"heat\ntransfer"` across two lines); `searchPage(0, "heat transfer")` returns 1 occurrence whose `List<Box>` has 2 boxes on distinct y bands.
@@ -77,9 +77,9 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - `maxHitsCapsOccurrences`: page with 10 copies of `"ion"`; `searchPage(0, "ion", maxHits = 3)` returns 3 hits.
   - `blankQueryAndImageOnlyPageReturnEmpty`: `searchPage(0, "   ")` and `searchPage(0, "hello")` on `TestPdfs.imageOnly(dir)` both return `emptyList()`.
 - [ ] **Step 2: Run** on the tablet (`-e class com.fzizzle.epapernotes.pdf.PdfFileSearchTest`). Expected: fails to compile (`searchPage` missing).
-- [ ] **Step 3: Implement** `PdfPages.searchPage`, `PdfFile.searchPage`, `FakePdfPages.searchPage` and the `TestPdfs` helpers.
+- [x] **Step 3: Implement** `PdfPages.searchPage`, `PdfFile.searchPage`, `FakePdfPages.searchPage` and the `TestPdfs` helpers.
 - [ ] **Step 4: Run** `PdfFileSearchTest` on the tablet, then the laptop suite (`./gradlew :app:testDebugUnitTest -q`). Expected: all pass. Record in `docs/superpowers/findings-log.md` whether `Page.search` returned `null` or empty on no hits and confirm `p.bounds` behaviour on cropped and rotated pages.
-- [ ] **Step 5: Commit.** `git commit -m "find: page text search through MuPDF in display-point space"`
+- [x] **Step 5: Commit.** `git commit -m "find: page text search through MuPDF in display-point space"`
 
 ### Task 2: Search state, scan order and stepping (`DocumentFind`)
 

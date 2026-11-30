@@ -57,6 +57,54 @@ object TestPdfs {
         return file
     }
 
+    fun withText(dir: File, pageLines: List<List<String>>, cropBox: Box? = null, rotate: Int = 0): File {
+        val doc = PDFDocument()
+        try {
+            val font = doc.newDictionary().apply {
+                put("Type", doc.newName("Font"))
+                put("Subtype", doc.newName("Type1"))
+                put("BaseFont", doc.newName("Helvetica"))
+                put("Encoding", doc.newName("WinAnsiEncoding"))
+            }
+            val fonts = doc.newDictionary().apply { put("F1", font) }
+            val resources = doc.newDictionary().apply { put("Font", fonts) }
+            for (lines in pageLines) {
+                val content = buildString {
+                    append("BT /F1 16 Tf 20 TL 120 600 Td ")
+                    for (line in lines) {
+                        val hex = line.toByteArray(Charsets.ISO_8859_1).joinToString("") { "%02x".format(it) }
+                        append("<$hex> Tj T* ")
+                    }
+                    append("ET")
+                }
+                val page = doc.addPage(Rect(0f, 0f, 612f, 792f), rotate, resources, content)
+                if (cropBox != null) {
+                    val crop = doc.newArray()
+                    listOf(cropBox.x0, cropBox.y0, cropBox.x1, cropBox.y1).forEach { crop.push(it) }
+                    page.put("CropBox", crop)
+                }
+                doc.insertPage(-1, page)
+            }
+            return File.createTempFile("text", ".pdf", dir).also { doc.save(it.path, "") }
+        } finally {
+            doc.destroy()
+        }
+    }
+
+    fun imageOnly(dir: File): File {
+        val pdf = android.graphics.pdf.PdfDocument()
+        try {
+            val page = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(200, 200, 1).create())
+            val png = redBluePng(20, 20)
+            val image = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
+            page.canvas.drawBitmap(image, 50f, 50f, null)
+            pdf.finishPage(page)
+            return File.createTempFile("scan", ".pdf", dir).also { it.outputStream().use(pdf::writeTo) }
+        } finally {
+            pdf.close()
+        }
+    }
+
     /** A valid 3-page PDF cut off partway, like an interrupted download. */
     fun truncated(dir: File): File {
         val whole = blank(dir, pages = 3).readBytes()

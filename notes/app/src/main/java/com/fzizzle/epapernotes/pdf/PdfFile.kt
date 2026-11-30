@@ -1,5 +1,6 @@
 package com.fzizzle.epapernotes.pdf
 
+import com.artifex.mupdf.fitz.StructuredText
 import android.graphics.Bitmap
 import android.util.SizeF
 import com.artifex.mupdf.fitz.ColorSpace
@@ -324,6 +325,26 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
      * The app's own items on a page, in drawing order. Other annotations are left out (see
      * [foreignAnnotationCount]). The caller gets a list of its own: later changes don't alter it.
      */
+    override fun searchPage(page: Int, query: String, maxHits: Int): List<List<Box>> {
+        if (query.isBlank() || maxHits <= 0 || page !in 0 until pageCount) return emptyList()
+        val loaded = doc.loadPage(page)
+        try {
+            val bounds = loaded.bounds
+            val flags = StructuredText.SEARCH_IGNORE_CASE or StructuredText.SEARCH_IGNORE_DIACRITICS
+            return loaded.search(query, flags).orEmpty().asSequence().map { occurrence ->
+                occurrence.mapNotNull { quad ->
+                    val r = quad.toRect()
+                    if (r.x0.isFinite() && r.y0.isFinite() && r.x1.isFinite() && r.y1.isFinite() &&
+                        r.x1 > r.x0 && r.y1 > r.y0
+                    ) Box(r.x0 - bounds.x0, r.y0 - bounds.y0, r.x1 - bounds.x0, r.y1 - bounds.y0)
+                    else null
+                }
+            }.filter { it.isNotEmpty() }.take(maxHits).toList()
+        } finally {
+            loaded.destroy()
+        }
+    }
+
     override fun items(page: Int): List<Item> =
         itemsByPage.getOrPut(page) { readItems(page).toCollection(ArrayList()) }.toList()
 
