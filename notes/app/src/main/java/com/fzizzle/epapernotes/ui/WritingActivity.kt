@@ -70,6 +70,7 @@ class WritingActivity : Activity() {
     private lateinit var session: DocumentSession
     private lateinit var findBar: FindBar
     private var find: DocumentFind? = null
+    private var findFirstShowPending = false
     private var lastFindQuery = ""
     private lateinit var pages: PageView
     private lateinit var indicator: TextView
@@ -662,7 +663,8 @@ class WritingActivity : Activity() {
                         handler.removeCallbacks(heldCleanRefresh)
                         heldCleanRefresh.run()
                     }
-                } else {
+                } else if (!findFirstShowPending && jumpWaiting != page) {
+                    // A picture may be ready before Find shows the bar and the first hit.
                     showAfterErasing()
                 }
             }
@@ -1429,10 +1431,10 @@ class WritingActivity : Activity() {
             setText(lastFindQuery)
             selectAll()
         }
+        var queryToFind: String? = null
         val dialog = AlertDialog.Builder(this).setTitle("Find in document").setView(input)
             .setPositiveButton("Find") { _, _ ->
-                val query = input.text.toString().trim()
-                if (query.isNotEmpty()) startFind(query)
+                queryToFind = input.text.toString().trim().takeIf { it.isNotEmpty() }
             }.setNegativeButton("Cancel", null).create()
         input.setOnEditorActionListener { _, action, _ ->
             if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) false
@@ -1442,6 +1444,7 @@ class WritingActivity : Activity() {
             windowsOpen--
             handler.removeCallbacks(resumeFastInk)
             handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
+            queryToFind?.let(::startFind)
         }
         input.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
@@ -1449,47 +1452,107 @@ class WritingActivity : Activity() {
     }
 
     private fun startFind(query: String) {
+        val started = SystemClock.uptimeMillis()
         val page = pages.viewport?.page ?: return
         forgetJump()
-        val started = SystemClock.uptimeMillis()
         lastFindQuery = query
         val search = DocumentFind(query, page, pageCount)
         find = search
-        pages.clearFindHits()
-        findBar.show(query, "Searching…", false)
-        showWithoutFastInk()
-        var pendingOverlayPage: Int? = null
         Log.i(TAG, "find start from page ${page + 1}")
-        session.find(query, page, onPage = { number, boxes ->
+
+        var answerArrived = false
+        var firstHitWaiting = false
+        var pendingOverlayPage: Int? = null
+        val showSearching = Runnable {
+            whenFindIdle(search) {
+                if (!answerArrived) {
+                    findFirstShowPending = false
+                    showWithoutFastInk()
+                }
+            }
+        }
+
+        val onPage: (Int, List<List<Box>>) -> Unit = { number, boxes ->
             runOnUiThread {
                 if (find !== search || isFinishing || isDestroyed) return@runOnUiThread
                 val first = search.addPageHits(number, boxes)
                 if (first != null) {
+                    answerArrived = true
+                    handler.removeCallbacks(showSearching)
                     Log.i(TAG, "find first hit page=${first.page + 1} ms=${SystemClock.uptimeMillis() - started}")
-                    whenFindIdle(search) { showFindHit(search.snapshot(), first, null, firstOnPage = true) }
+                    firstHitWaiting = true
+                    whenFindIdle(search) {
+                        firstHitWaiting = false
+                        val firstShow = findFirstShowPending
+                        findFirstShowPending = false
+                        showFindHit(search.snapshot(), first, null, firstOnPage = true, firstShow = firstShow)
+                    }
                 } else if (pages.viewport?.page == number) {
-                    setFindPage(search.snapshot(), number)
                     pendingOverlayPage = number
                 }
             }
-        }, onDone = { cancelled ->
+        }
+        val onDone: (Boolean) -> Unit = { cancelled ->
             runOnUiThread {
-                if (cancelled && find === search && !isFinishing && !isDestroyed) closeFind()
-                if (!cancelled && find === search) {
+                if (find !== search || isFinishing || isDestroyed) return@runOnUiThread
+                answerArrived = true
+                handler.removeCallbacks(showSearching)
+                if (cancelled) {
+                    whenFindIdle(search) { closeFind() }
+                } else {
                     search.finish()
                     val done = search.snapshot()
                     Log.i(TAG, "find done hits=${done.hits.size} capped=${done.capped} ms=${SystemClock.uptimeMillis() - started}")
+                    // The waiting hit takes the latest count with it.
+                    if (firstHitWaiting) return@runOnUiThread
                     whenFindIdle(search) {
                         val state = search.snapshot()
                         updateFindBar(state)
-                        val dirty = pendingOverlayPage?.takeIf { it == pages.viewport?.page }?.let {
-                            pages.hitScreenRect(state.hitsOn(it).flatMap { hit -> hit.boxes })
+                        if (findFirstShowPending) {
+                            findFirstShowPending = false
+                            showWithoutFastInk()
+                        } else if (jumpWaiting == NO_PAGE) {
+                            val dirty = pendingOverlayPage?.takeIf { it == pages.viewport?.page }?.let {
+                                setFindPage(state, it)
+                                pages.hitScreenRect(state.hitsOn(it).flatMap { hit -> hit.boxes })
+                            }
+                            refreshFind(dirty)
                         }
-                        refreshFind(dirty)
                     }
                 }
             }
-        })
+        }
+
+        whenFindIdle(search) {
+            val barWasVisible = findBar.visibility == View.VISIBLE
+            findFirstShowPending = true
+            pages.clearFindHits()
+            findBar.show(query, "Searching…", false)
+            val deadline = SystemClock.uptimeMillis() + FIRST_ANSWER_WAIT_MS
+            if (barWasVisible) {
+                session.find(query, page, onPage = onPage, onDone = onDone)
+            } else {
+                val afterLayout = object : View.OnLayoutChangeListener, Runnable {
+                    override fun onLayoutChange(
+                        view: View, left: Int, top: Int, right: Int, bottom: Int,
+                        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+                    ) {
+                        if (bottom - top != oldBottom - oldTop) run()
+                    }
+
+                    override fun run() {
+                        pages.removeOnLayoutChangeListener(this)
+                        handler.removeCallbacks(this)
+                        if (find === search && !isFinishing && !isDestroyed) {
+                            session.find(query, page, onPage = onPage, onDone = onDone)
+                        }
+                    }
+                }
+                pages.addOnLayoutChangeListener(afterLayout)
+                handler.postAtTime(afterLayout, deadline)
+            }
+            handler.postAtTime(showSearching, deadline)
+        }
     }
 
     // A long search can answer while the owner is writing. Let the stroke finish before moving the page.
@@ -1515,12 +1578,16 @@ class WritingActivity : Activity() {
         showFindHit(search.snapshot(), step.hit, step.previousOnSamePage)
     }
 
-    private fun showFindHit(state: FindSnapshot, hit: FindHit, previous: FindHit?, firstOnPage: Boolean = false) {
+    private fun showFindHit(
+        state: FindSnapshot, hit: FindHit, previous: FindHit?, firstOnPage: Boolean = false, firstShow: Boolean = false,
+    ) {
         if (state.active != hit) return
         forgetJump()
         updateFindBar(state)
         setFindPage(state, hit.page)
-        if (pages.viewport?.page != hit.page) {
+        val samePage = pages.viewport?.page == hit.page
+        if (firstShow || !samePage) {
+            if (samePage) pages.ensureHitVisible(hit.boxes)
             jumpTo(hit.page)
         } else if (pages.ensureHitVisible(hit.boxes)) {
             showTurnedPage()
@@ -1557,6 +1624,7 @@ class WritingActivity : Activity() {
         if (find == null) return
         session.cancelFind()
         find = null
+        findFirstShowPending = false
         pages.clearFindHits()
         findBar.hide()
         if (refresh) showWithoutFastInk()
@@ -2468,6 +2536,7 @@ class WritingActivity : Activity() {
         private const val NO_PAGE = -1
         const val SHOW_PAUSE_MS = 150L
         const val JUMP_WAIT_MS = 300L
+        const val FIRST_ANSWER_WAIT_MS = 200L
 
         /** How long the pen must rest before a show skipped while writing is tried again. */
         const val SHOW_RETRY_IDLE_MS = 500L
