@@ -155,6 +155,22 @@ class WritingActivity : Activity() {
     private var penSettingsWaiting = false
     private val handler = Handler(Looper.getMainLooper())
 
+    private var jumpWaiting = NO_PAGE
+    private val jumpNow: Runnable = object : Runnable {
+        override fun run() {
+            val page = jumpWaiting
+            if (page == NO_PAGE) return
+            handler.removeCallbacks(this)
+            if (pen.isWriting || screenPenDown || fingerGesture || dialogOpen || pageChangeUnderWay) {
+                handler.postDelayed(this, SHOW_PAUSE_MS)
+                return
+            }
+            jumpWaiting = NO_PAGE
+            pages.goTo(page)
+            showWithoutFastInk()
+        }
+    }
+
     /** True once the pages are laid out. The pen stays off until then: a stroke would have nowhere to go. */
     private var documentShown = false
 
@@ -634,6 +650,7 @@ class WritingActivity : Activity() {
         pages.mayReadyAhead = { !trimMargins || (it in measuredOnce && it !in measuring) }
         // Its picture then reaches the panel the usual way (onPageShown, below).
         pages.onRefitReady = { refitShownPage() }
+        pages.onPictureReady = { if (it == jumpWaiting) jumpNow.run() }
         pages.onPageShown = { page, version ->
             if (page == pages.viewport?.page) {
                 if (version >= previewShownFrom) layer.pageRedrawn()
@@ -1113,6 +1130,7 @@ class WritingActivity : Activity() {
         val page = pages.viewport?.page ?: return
         if (page == shownPage) return
         shownPage = page
+        if (jumpWaiting != NO_PAGE && page != jumpWaiting) forgetJump()
         letGoOfAll()
         pageArrived(page)
     }
@@ -1432,6 +1450,7 @@ class WritingActivity : Activity() {
 
     private fun startFind(query: String) {
         val page = pages.viewport?.page ?: return
+        forgetJump()
         val started = SystemClock.uptimeMillis()
         lastFindQuery = query
         val search = DocumentFind(query, page, pageCount)
@@ -1498,11 +1517,11 @@ class WritingActivity : Activity() {
 
     private fun showFindHit(state: FindSnapshot, hit: FindHit, previous: FindHit?, firstOnPage: Boolean = false) {
         if (state.active != hit) return
+        forgetJump()
         updateFindBar(state)
         setFindPage(state, hit.page)
         if (pages.viewport?.page != hit.page) {
-            pages.goTo(hit.page)
-            showWithoutFastInk()
+            jumpTo(hit.page)
         } else if (pages.ensureHitVisible(hit.boxes)) {
             showTurnedPage()
         } else {
@@ -1510,6 +1529,17 @@ class WritingActivity : Activity() {
                 else previous?.boxes.orEmpty() + hit.boxes
             refreshFind(pages.hitScreenRect(boxes))
         }
+    }
+
+    private fun jumpTo(page: Int) {
+        jumpWaiting = page
+        if (pages.readyFor(page)) jumpNow.run()
+        else handler.postDelayed(jumpNow, JUMP_WAIT_MS)
+    }
+
+    private fun forgetJump() {
+        jumpWaiting = NO_PAGE
+        handler.removeCallbacks(jumpNow)
     }
 
     private fun refreshFind(dirty: Rect?) {
@@ -1523,6 +1553,7 @@ class WritingActivity : Activity() {
     }
 
     private fun closeFind(refresh: Boolean = true) {
+        forgetJump()
         if (find == null) return
         session.cancelFind()
         find = null
@@ -2157,6 +2188,7 @@ class WritingActivity : Activity() {
         super.onPause()
         resumed = false
         val start = SystemClock.uptimeMillis()
+        forgetJump()
         // Nothing may turn fast-ink back on in the background; onResume starts it afresh.
         handler.removeCallbacks(retryShow)
         handler.removeCallbacks(resumeFastInk)
@@ -2435,6 +2467,7 @@ class WritingActivity : Activity() {
         )
         private const val NO_PAGE = -1
         const val SHOW_PAUSE_MS = 150L
+        const val JUMP_WAIT_MS = 300L
 
         /** How long the pen must rest before a show skipped while writing is tried again. */
         const val SHOW_RETRY_IDLE_MS = 500L
