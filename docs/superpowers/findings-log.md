@@ -161,3 +161,42 @@ Fix: the saved pen is now 1.2 × (0.8 + 2.4 p²) pt, so 0.96–3.84 pt. The live
 ## Pen and highlighter styles, 2026-11-29
 
 The laptop PageLook tests preserve the chosen pen colours at normal contrast with dark text enabled. At strongest contrast, the darkest channel of each highlight over white stays at or above 100. Panel legibility, live marker colour and live versus saved widths await the [tablet checks](../../notes/TESTING-pen-styles.md).
+
+## Find in the open PDF, 2026-11-30
+
+The debug build with the magnifier was checked on the owner's test copy (`/sdcard/Documents/E-paper Notes test/PWT test copy.pdf`, 125 slides and 45,158 letters). All 687 laptop tests passed. The tablet suite (`-e notPackage …check`) passed all 174 tests in 114 s. This was the first tablet run of the 7 `PdfFileSearchTest` tests, which cover rotated and cropped pages, wrapped text, accents, the hit cap and image-only pages.
+
+`FindCheck` searched all 125 pages in 126 ms the first time and 55–57 ms after that. Reading the text alone took 99 ms. The slowest five pages in a row (one worker turn) took 34 ms the first time and 4.5 ms after that.
+
+With the first hit three pages on, tapping **Find** gave three `show: pause fast-ink` lines in 0.4 s. The bar showed at +0.14 s, the jump at +0.34 s and the page's picture at +0.51 s. Tapping › for a hit on another page gave two shows 0.19 s apart, first for the page and then for its picture. On the same page, › updated just the hit and the count and gave no show. Tapping × gave one show.
+
+On an image-only page, `Page.search` returned a non-null array of size 0. Calling `StructuredText.search` on text kept from a page stopped the debug build with `JNI DETECTED ERROR IN APPLICATION … invalid JNI transition frame reference`.
+
+The search takes less time than the screen updates, so the [plan for a calmer find](plans/2026-11-30-find-fewer-updates.md) keeps the way pages are searched. Keeping each page's text would save about 0.06 s and would rely on the MuPDF call that stopped the build. Shorter worker turns would save at most 34 ms. That plan leaves both out.
+
+The code also shows why opening or closing the bar zooms the page out. The bar changes the page view's height, so `PageView.onSizeChanged` builds a new `Viewport` at normal size. Task 4 of that plan keeps the zoom.
+
+The controller counted shows again on the same test copy. Each show is one `show: pause fast-ink` line in the log. A dash marks an action without a count for that run.
+
+| Action | Before the plan | After Task 3 (`7bd0d4c`) | After Task 5 (`2c2fa85`) |
+|---|---|---|---|
+| Find “the” from page 24, first hit on page 27 | 3 | 2 | 1 |
+| › to a hit on another page | 2 | 1 | — |
+| › to a hit on the same page | 0 | 0 | — |
+| × | 1 | — | 1 |
+
+After Task 3, the two shows for Find were 0.35 s apart. The jump to a hit on another page waited about 0.14 s for its picture. After Task 5, the page, bar and hit appeared 0.17 s after `find start`. The final count took 426 ms, up from 138 ms after Task 3, because the same worker drew page pictures while the search was still counting. Starting on page 27 with the bar closed gave one show for Find as well. Searching for “zzqx” with the bar up gave one show.
+
+After Task 6 (`8c94423`), searching for “zzqx” with the bar closed gave one show and the bar read “Nothing found”. After the review fixes (`497820d`), the controller counted one show each for Find “the” from page 24, › to another page, “zzqx” with the bar up, ×, “zzqx” with the bar closed, and Back. Back closed the bar and left the document open.
+
+A new search stops the previous one at once. Tapping × or pressing Back closes the bar once the pen and fingers are up. If there is no first hit to show, the first update waits for the picture at the bar's size, including when the search has yet to answer after 200 ms. For the scan message, the app checks every page in a file of up to 20 pages, or 20 pages evenly spaced from the first to the last in a longer file. The message requires all checked pages to be readable and free of text.
+
+The final run passed all 698 laptop tests and all 185 tablet tests in 113.399 s on the tablet. `FindCheck` passed on the same 125-page copy. The three searches took 125.2, 57.1 and 54.4 ms, within about 1 ms of the earlier totals. The slowest five pages took 33.5, 4.6 and 4.0 ms in those runs. Reading the 45,158 letters alone took 100.2 ms.
+
+No checks were done by hand. The owner's checklist still covers a stroke started while › waits for a picture, two quick taps on ›, and × or Back during a stroke. It also covers the two first-hit cases on upright A4, keeping the zoom and place when opening and closing the bar, whether a zoomed first hit needs a second update for sharp text, and the scan message on an image-only PDF. [Owner's checklist](../../notes/TESTING-find-in-pdf.md)
+
+The whole branch was then reviewed by GPT Sol and by Gemini Neon, each on its own, and one more round of fixes followed (`235e0ae`, `1cf81dc`, `91ba806`). The screen takes the pen as soon as a search starts. × or Back stops the search and a waiting jump at once. A waiting jump stays through a pause and goes on return. Find's small update shows the whole page when strokes written in the last half second are not yet in the page's picture. A search that fails outright still ends, and a page that gave 100 hits marks the count with “+”.
+
+Counted again at `91ba806` on the test copy: one show each for Find “the” from page 24 (0.14 s after `find start`), › to another page, “zzqx” with the bar open, ×, a first hit on the page on show, and Back. › within a page gave no show. All 701 laptop tests and all 186 tablet tests passed (113.5 s on the tablet).
+
+Still by hand, and now on the owner's checklist: a stroke begun as the find dialog closes, a stroke written just before › on the same page, × during a stroke while a jump waits, and sleep right after ›. A pause could not be timed into a waiting jump with adb, whose `input` command takes longer to start than the jump waits.

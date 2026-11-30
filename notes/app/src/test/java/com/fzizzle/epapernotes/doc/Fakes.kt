@@ -1,5 +1,6 @@
 package com.fzizzle.epapernotes.doc
 
+import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.ink.Item
 import java.io.File
 import java.io.IOException
@@ -8,6 +9,32 @@ import java.io.IOException
 class FakePdfPages(override var wasRepaired: Boolean = false, private val saveDelayMs: Long = 0, pages: Int = 5) : PdfPages {
     /** Each page's items, in drawing order. */
     val pageItems = mutableMapOf<Int, MutableList<Item>>()
+    val searchHits = mutableMapOf<Int, MutableMap<String, List<List<Box>>>>()
+    var duringSearch: ((Int) -> Unit)? = null
+    val searchFailures = mutableMapOf<Int, Throwable>()
+    val textFailures = mutableMapOf<Int, Throwable>()
+    val failSearchOnPages = mutableSetOf<Int>()
+    /** Pages that hold text; null means every page has some. */
+    var pagesWithText: Set<Int>? = null
+    var textLookups = 0
+    /** Pages whose text can't be read: looking there throws. */
+    val failTextOnPages = mutableSetOf<Int>()
+
+    override fun searchPage(page: Int, query: String, maxHits: Int): List<List<Box>> {
+        duringSearch?.invoke(page)
+        searchFailures[page]?.let { throw it }
+        check(page !in failSearchOnPages)
+        return searchHits[page]?.get(query).orEmpty().take(maxHits.coerceAtLeast(0))
+    }
+
+    override fun hasText(page: Int): Boolean {
+        textLookups++
+        textFailures[page]?.let { throw it }
+        check(page !in failTextOnPages)
+        if (page !in 0 until pageCount) return false
+        return pagesWithText?.let { page in it } ?: true
+    }
+
     val rotations = mutableMapOf<Int, Int>()
     var failNextSave = false
     /** The next apply writes half of the change, then throws, as a MuPDF error midway might. */
@@ -103,6 +130,7 @@ class FakePdfPages(override var wasRepaired: Boolean = false, private val saveDe
         failPageChangeWith?.let { failPageChangeWith = null; throw it }
         require(pageCount > 1) { "page $page is the only page" }
         require(page in addedPages) { "page $page wasn't added by the app" }
+        searchHits.remove(page)
         pageItems.remove(page)
         rotations.remove(page)
         faultyStrokes.remove(page)
@@ -113,6 +141,7 @@ class FakePdfPages(override var wasRepaired: Boolean = false, private val saveDe
 
     /** Gives every page kept about a new number, [to] of its old one. */
     private fun renumber(to: (Int) -> Int) {
+        renumber(searchHits, to)
         renumber(pageItems, to)
         renumber(rotations, to)
         renumber(faultyStrokes, to)

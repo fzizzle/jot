@@ -95,6 +95,12 @@ class PageView(context: Context) : View(context) {
     /** Called after a fresh page rendering, made at the page's ink [version], is put on screen. */
     var onPageShown: (page: Int, version: Int) -> Unit = { _, _ -> }
 
+    /**
+     * A picture asked for ahead of a jump ([readyFor]) has arrived or failed. Called after the
+     * picture is kept, if it was. UI thread.
+     */
+    var onPictureReady: (page: Int) -> Unit = {}
+
     /** Asks for [page] to be drawn [widthPx] wide. The answer comes back through [pageRendered]. */
     var requestRender: (page: Int, widthPx: Int) -> Unit = { _, _ -> }
 
@@ -170,6 +176,10 @@ class PageView(context: Context) : View(context) {
     // comes, the view isn't redrawn and the screen isn't told.
     private val quietRenders = HashSet<Pair<Int, Int>>()
 
+    // Renders on their way that a jump is waiting on (readyFor): when one arrives or fails,
+    // onPictureReady is called once for its page.
+    private val awaitedRenders = HashSet<Pair<Int, Int>>()
+
     /**
      * Zoomed in, the page's picture is the whole page at its fitted size, scaled up, so small
      * text is blurry. Once the fingers lift, the part on screen ([Viewport.visiblePagePart]) is
@@ -244,6 +254,7 @@ class PageView(context: Context) : View(context) {
         fitWaiting = false
         layoutWaiting = false
         forgetRefit()
+        awaitedRenders.clear()
         dropPatch()
         viewport = Viewport(pageSizes, width, height, fit).also { it.goTo(startPage) }
         invalidate()
@@ -343,6 +354,21 @@ class PageView(context: Context) : View(context) {
         return true
     }
 
+    /**
+     * True if a fresh picture of [page] at the width it will be shown at is kept already, or if
+     * the pages aren't laid out yet. Otherwise asks for it without changing the page on show, the
+     * zoom or the sharp patch, and calls [onPictureReady] once when it arrives or fails. UI thread.
+     */
+    fun readyFor(page: Int): Boolean {
+        val v = viewport ?: return true
+        val w = renderWidth(v, page)
+        val have = bitmaps.get(page, w)
+        if (have != null && !ink.isStale(page, have.version)) return true
+        awaitedRenders += page to w
+        ensureRendered(page, w)
+        return false
+    }
+
     /** Jumps straight to [page] (kept within the document). */
     fun goTo(page: Int) {
         val v = viewport ?: return
@@ -393,6 +419,7 @@ class PageView(context: Context) : View(context) {
         dropped += inFlight.keys
         inFlight.clear()
         quietRenders.clear()
+        awaitedRenders.clear()
         dropPatch()
         ink.clear()
     }
@@ -403,12 +430,18 @@ class PageView(context: Context) : View(context) {
         inFlight.keys.filter { it.first == page }.forEach {
             inFlight.remove(it)
             quietRenders.remove(it)
+            // A jump waiting on it (readyFor) is still told when it comes: pageRendered, renderFailed.
             dropped += it
         }
     }
 
     /** The page's ink version now (see InkOverlay): a rendering asked for from now on contains everything up to it. */
     fun inkVersion(page: Int): Int = ink.version(page)
+
+    private var undrawnStrokes = false
+
+    /** True while new strokes kept for fast-ink are waiting for the view to draw them. */
+    val hasUndrawnStrokes: Boolean get() = undrawnStrokes
 
     /**
      * A stroke just written on [page]: show it until the page's rendering includes it. UI thread.
@@ -423,7 +456,7 @@ class PageView(context: Context) : View(context) {
      */
     fun addStroke(page: Int, stroke: Stroke, redraw: Boolean) {
         ink.add(page, stroke)
-        if (redraw) invalidate()
+        if (redraw) invalidate() else undrawnStrokes = true
         removeCallbacks(whenPenRests)
         postDelayed(whenPenRests, PEN_REST_MS)
     }
@@ -507,6 +540,7 @@ class PageView(context: Context) : View(context) {
     fun release() {
         released = true
         removeCallbacks(whenPenRests)
+        awaitedRenders.clear()
         dropPatch()
         bitmaps.clear()
     }
@@ -542,6 +576,7 @@ class PageView(context: Context) : View(context) {
      */
     fun dropAllRenderings() {
         sizes.indices.forEach { dropRenderings(it) }
+        awaitedRenders.clear()
         dropPatch()
         val v = viewport ?: return
         if (!fingersDown) askForPatch()
@@ -550,15 +585,21 @@ class PageView(context: Context) : View(context) {
 
     /** Rendering failed (a damaged page, say). Forget it, so it's asked for again next time. UI thread. */
     fun renderFailed(page: Int, widthPx: Int) {
-        if (dropped.remove(page to widthPx)) return
+        if (dropped.remove(page to widthPx)) {
+            // As in pageRendered: a jump that waited on a dropped picture is still told.
+            answerDroppedWait(page, widthPx)
+            return
+        }
         inFlight.remove(page to widthPx)
         quietRenders.remove(page to widthPx)
+        val awaited = awaitedRenders.remove(page to widthPx)
         if (page == refitPage && widthPx == refitWidth) {
             // No refit then: the page stays as it is, with the picture held for it, if any.
             val held = heldForRefit
             forgetRefit()
             if (held != null) showPicture(page, held)
         }
+        if (awaited) onPictureReady(page)
     }
 
     /** Where the page on show is, for the selection layer. Null until the pages are laid out. */
@@ -567,18 +608,40 @@ class PageView(context: Context) : View(context) {
         return PageFrame(toDisplay[v.page], v.pageToScreen(), sizes[v.page], width, height)
     }
 
-    /** The view changed size, for instance the tablet turned: refit the same page. */
+    /**
+     * The view changed size: when only the height changed (the find bar appeared or went), keep
+     * the zoom and the place; when the width changed (the tablet turned), refit the same page.
+     */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // Pictures a jump waits on (readyFor) were asked for at the old size: forgotten at any
+        // change of size, to no size too.
+        awaitedRenders.clear()
         val old = viewport ?: return
         if (w == 0 || h == 0) return
         dropPatch()
-        // The page refits anyway, so boxes waiting for a page turn come in now too.
-        fitWaiting = false
         forgetRefit()
-        viewport = Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
+        val next = if (w == oldw) {
+            old.resized(w, h)
+        } else {
+            // The page refits anyway, so boxes waiting for a page turn come in now too.
+            fitWaiting = false
+            Viewport(sizes, w, h, fit).also { it.goTo(old.page) }
+        }
+        viewport = next
+        if (w == oldw && next.zoom > 1.05f && !fingersDown) askForPatch()
         invalidate()
         onViewportChanged()
+    }
+
+    /**
+     * A dropped picture came, or failed: a jump waiting on it ([readyFor]) is told. Not while the
+     * same picture has been asked for again since: then the wait is for that one, which answers
+     * when it comes.
+     */
+    private fun answerDroppedWait(page: Int, widthPx: Int) {
+        val key = page to widthPx
+        if (!inFlight.containsKey(key) && awaitedRenders.remove(key)) onPictureReady(page)
     }
 
     /** A rendering arrived from the worker. UI thread. */
@@ -587,8 +650,16 @@ class PageView(context: Context) : View(context) {
         if (dropped.remove(page to widthPx)) {
             // Asked for before the page was left or rotated: never shown, so its memory goes back at once.
             bitmap.recycle()
+            // A jump that waited on it is told all the same, and goes on without the picture.
+            answerDroppedWait(page, widthPx)
             return
         }
+        val awaited = awaitedRenders.remove(page to widthPx)
+        acceptRendered(page, widthPx, bitmap)
+        if (awaited) onPictureReady(page)
+    }
+
+    private fun acceptRendered(page: Int, widthPx: Int, bitmap: Bitmap) {
         val version = inFlight.remove(page to widthPx) ?: 0
         val quiet = quietRenders.remove(page to widthPx)
         val forRefit = page == refitPage && widthPx == refitWidth
@@ -767,6 +838,59 @@ class PageView(context: Context) : View(context) {
         requestRender(page, widthPx)
     }
 
+    private var findPage = -1
+    private var findHits = emptyList<List<Box>>()
+    private var findActive = -1
+    private val hitFill = Paint()
+    private val hitBorder = Paint().apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+
+    fun setFindHits(page: Int, hits: List<List<Box>>, activeIndex: Int) {
+        findPage = page
+        findHits = hits
+        findActive = activeIndex
+    }
+
+    fun clearFindHits() = setFindHits(-1, emptyList(), -1)
+
+    private fun bounds(boxes: List<Box>) = Box(boxes.minOf { it.x0 }, boxes.minOf { it.y0 },
+        boxes.maxOf { it.x1 }, boxes.maxOf { it.y1 })
+
+    fun ensureHitVisible(boxes: List<Box>): Boolean {
+        if (boxes.isEmpty() || viewport?.panToShow(bounds(boxes)) != true) return false
+        dropPatch()
+        askForPatch()
+        invalidate()
+        onViewportChanged()
+        return true
+    }
+
+    fun hitScreenRect(boxes: List<Box>): android.graphics.Rect? {
+        val transform = viewport?.pageToScreen() ?: return null
+        if (boxes.isEmpty()) return null
+        val box = bounds(boxes)
+        val start = transform.map(Pt(box.x0, box.y0))
+        val end = transform.map(Pt(box.x1, box.y1))
+        val rect = android.graphics.Rect(start.x.toInt() - 6, start.y.toInt() - 6,
+            end.x.toInt() + 7, end.y.toInt() + 7)
+        return rect.takeIf { it.intersect(0, 0, width, height) }
+    }
+
+    private fun drawFindHits(canvas: Canvas, transform: Affine) {
+        findHits.forEachIndexed { i, boxes ->
+            hitFill.color = if (i == findActive) Color.argb(120, 255, 160, 0) else Color.argb(90, 255, 224, 60)
+            for (box in boxes) {
+                val start = transform.map(Pt(box.x0, box.y0))
+                val end = transform.map(Pt(box.x1, box.y1))
+                canvas.drawRect(start.x, start.y, end.x, end.y, hitFill)
+                if (i == findActive) canvas.drawRect(start.x - 2, start.y - 2, end.x + 2, end.y + 2, hitBorder)
+            }
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         val started = System.nanoTime()
         if (released) return canvas.drawColor(BESIDE_PAGE) // its pictures are gone
@@ -810,12 +934,15 @@ class PageView(context: Context) : View(context) {
             canvas.drawBitmap(sharp.bitmap, Math.round(at.x).toFloat(), Math.round(at.y).toFloat(), unscaledPaint)
         }
 
+        if (page == findPage) drawFindHits(canvas, toScreen)
+
         // Whatever the picture on top is missing, whenever it was made. The patch covers all
         // of the page that's on screen, so what's under it doesn't count.
         val missing = ink.newerThan(page, sharp?.version ?: shown?.version ?: 0)
         val pdfToScreen = toDisplay[page].then(toScreen)
         val pxPerPt = v.pxPerPt()
         missing.forEach { drawStroke(canvas, it, pdfToScreen, pxPerPt) }
+        undrawnStrokes = false
 
         selectionLayer?.draw(canvas, PageFrame(toDisplay[page], toScreen, sizes[page], width, height))
 

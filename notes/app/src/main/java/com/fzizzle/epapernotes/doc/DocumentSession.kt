@@ -12,6 +12,7 @@ import com.fzizzle.epapernotes.storage.SafeSave
 import com.fzizzle.epapernotes.tools.Eraser
 import com.fzizzle.epapernotes.tools.Lasso
 import com.fzizzle.epapernotes.tools.TapSelect
+import com.fzizzle.epapernotes.ink.Box
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -634,6 +635,7 @@ class DocumentSession(
                         "save=${(totalNs - checkNs - changeNs) / 1_000_000} $what=$saved",
                 )
                 if (saved) {
+                    cancelFind()
                     knownPageCount += pageCountChange
                     events(SessionEvent.HistoryChanged(canUndo = false, canRedo = false))
                     events(SessionEvent.PagesRenumbered(showPage(p)))
@@ -681,6 +683,7 @@ class DocumentSession(
 
     /** Turns each of [pageNumbers] by 90° clockwise, as one undo step. */
     fun rotate(pageNumbers: List<Int>) {
+        cancelFind()
         onWorker("rotate $pageNumbers") { p ->
             val before = pageNumbers.associateWith { p.rotation(it) }
             record(RotatePages(before, before.mapValues { (_, degrees) -> (degrees + 90) % 360 }))
@@ -711,6 +714,94 @@ class DocumentSession(
                 }
             }
         }
+    }
+
+    private val findToken = java.util.concurrent.atomic.AtomicLong()
+
+    fun cancelFind() {
+        findToken.incrementAndGet()
+    }
+
+    fun find(
+        query: String,
+        startPage: Int,
+        maxTotalHits: Int = DocumentFind.MAX_HITS_TOTAL,
+        onPage: (Int, List<List<Box>>) -> Unit,
+        onNoText: () -> Unit = {},
+        onDone: (Boolean) -> Unit,
+    ) {
+        val token = findToken.incrementAndGet()
+        fun runFindTask(task: () -> Boolean?) {
+            val cancelled = try {
+                task()
+            } catch (t: Throwable) {
+                System.err.println("DocumentSession: search failed: $t")
+                token != findToken.get()
+            }
+            if (cancelled != null) onDone(cancelled)
+        }
+
+        scheduler.post {
+            runFindTask setup@{
+                val doc = pages
+                if (token != findToken.get() || doc == null) return@setup true
+                val needle = query.trim()
+                if (needle.isEmpty() || maxTotalHits <= 0) return@setup false
+                val order = DocumentFind(needle, startPage, doc.pageCount).pageOrder().iterator()
+                var remaining = maxTotalHits
+
+                fun chunk(): Boolean? {
+                    if (pages !== doc) return true
+                    var searched = 0
+                    while (token == findToken.get() && order.hasNext() && remaining > 0 && searched < FIND_CHUNK_PAGES) {
+                        val page = order.next()
+                        val hits = try {
+                            doc.searchPage(page, needle, minOf(remaining, PdfPages.MAX_HITS_PER_PAGE))
+                        } catch (e: Exception) {
+                            System.err.println("DocumentSession: couldn't search page $page: $e")
+                            emptyList()
+                        }
+                        if (token == findToken.get() && hits.isNotEmpty()) {
+                            remaining -= hits.size
+                            onPage(page, hits)
+                        }
+                        searched++
+                    }
+                    if (token != findToken.get()) return true
+                    if (remaining <= 0 || !order.hasNext()) {
+                        if (remaining == maxTotalHits) {
+                            val scan = looksLikeAScan(doc, token)
+                            if (token != findToken.get()) return true
+                            if (scan) onNoText()
+                        }
+                        return false
+                    }
+                    scheduler.post { runFindTask { chunk() } }
+                    return null // the next chunk will finish the search
+                }
+                chunk()
+            }
+        }
+    }
+
+    /**
+     * Worker thread only. True when the file can be called a scan: none of the pages looked at
+     * ([pagesToProbe]) has text, and every one of them could be read. A page that can't be read
+     * might hold text, so then the plain "nothing found" stands. False too once this search is
+     * cancelled.
+     */
+    private fun looksLikeAScan(doc: PdfPages, token: Long): Boolean {
+        var unread = false
+        for (page in pagesToProbe(doc.pageCount)) {
+            if (token != findToken.get()) return false
+            try {
+                if (doc.hasText(page)) return false
+            } catch (t: Throwable) {
+                System.err.println("DocumentSession: couldn't check text on page $page: $t")
+                unread = true
+            }
+        }
+        return !unread
     }
 
     /**
@@ -747,6 +838,7 @@ class DocumentSession(
         // Only the slow ones: a line for every stroke would itself slow the pen's worker down.
         val ms = (System.nanoTime() - started) / 1_000_000
         if (ms > SLOW_APPLY_MS) System.err.println("DocumentSession: apply ms=$ms changes=$changes")
+        if (rotated) cancelFind()
         if (touched.isNotEmpty()) events(SessionEvent.PageChanged(touched, rotated))
     }
 
@@ -790,6 +882,7 @@ class DocumentSession(
 
     /** Saves anything unsaved, then closes the PDF and stops the worker. */
     fun close() {
+        cancelFind()
         scheduler.cancel(AUTOSAVE)
         scheduler.cancel(REDRAW_INK) // what's done so far is saved; the rest waits for the next opening
         scheduler.post {
@@ -1010,6 +1103,7 @@ class DocumentSession(
             return
         }
         // At once: the journal and the page numbers are the new version's now, and so must the PDF be.
+        cancelFind()
         pages = opened
         knownPageCount = newCount
         applied = 0
@@ -1303,6 +1397,18 @@ class DocumentSession(
     }
 
     companion object {
+        const val FIND_CHUNK_PAGES = 5
+        const val TEXT_PROBE_PAGES = 20
+
+        /**
+         * The pages looked at for text after a search that found nothing: every page of a short
+         * file, otherwise [TEXT_PROBE_PAGES] of them spread evenly from the first to the last.
+         */
+        internal fun pagesToProbe(pageCount: Int): List<Int> = when {
+            pageCount <= 0 -> emptyList()
+            pageCount <= TEXT_PROBE_PAGES -> (0 until pageCount).toList()
+            else -> (0 until TEXT_PROBE_PAGES).map { (it.toLong() * (pageCount - 1) / (TEXT_PROBE_PAGES - 1)).toInt() }
+        }
         /**
          * How long after the last change the PDF is saved. Ten seconds, not three (owner,
          * 2026-11-12): every save writes the whole file again, 14 MB for a lecture deck, and

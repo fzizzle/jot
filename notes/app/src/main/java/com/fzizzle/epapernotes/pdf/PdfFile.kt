@@ -13,6 +13,7 @@ import com.artifex.mupdf.fitz.PDFPage
 import com.artifex.mupdf.fitz.Pixmap
 import com.artifex.mupdf.fitz.Rect
 import com.artifex.mupdf.fitz.RectI
+import com.artifex.mupdf.fitz.StructuredText
 import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import com.fzizzle.epapernotes.doc.AddItems
 import com.fzizzle.epapernotes.doc.Change
@@ -318,6 +319,41 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
      */
     private val itemsByPage = object : LinkedHashMap<Int, ArrayList<Item>>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ArrayList<Item>>) = size > ITEM_PAGES_KEPT
+    }
+
+    override fun searchPage(page: Int, query: String, maxHits: Int): List<List<Box>> {
+        if (query.isBlank() || maxHits <= 0 || page !in 0 until pageCount) return emptyList()
+        val loaded = doc.loadPage(page)
+        try {
+            val bounds = loaded.bounds
+            val flags = StructuredText.SEARCH_IGNORE_CASE or StructuredText.SEARCH_IGNORE_DIACRITICS
+            return loaded.search(query, flags).orEmpty().asSequence().map { occurrence ->
+                occurrence.mapNotNull { quad ->
+                    val r = quad.toRect()
+                    if (r.x0.isFinite() && r.y0.isFinite() && r.x1.isFinite() && r.y1.isFinite() &&
+                        r.x1 > r.x0 && r.y1 > r.y0
+                    ) Box(r.x0 - bounds.x0, r.y0 - bounds.y0, r.x1 - bounds.x0, r.y1 - bounds.y0)
+                    else null
+                }
+            }.filter { it.isNotEmpty() }.take(maxHits).toList()
+        } finally {
+            loaded.destroy()
+        }
+    }
+
+    override fun hasText(page: Int): Boolean {
+        if (page !in 0 until pageCount) return false
+        val loaded = doc.loadPage(page)
+        try {
+            val text = loaded.toStructuredText() ?: return false
+            try {
+                return !text.asText().isNullOrBlank()
+            } finally {
+                text.destroy()
+            }
+        } finally {
+            loaded.destroy()
+        }
     }
 
     /**

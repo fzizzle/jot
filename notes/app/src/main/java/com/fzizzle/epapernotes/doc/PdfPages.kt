@@ -1,5 +1,6 @@
 package com.fzizzle.epapernotes.doc
 
+import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.ink.Item
 import java.io.Closeable
 import java.io.File
@@ -9,6 +10,15 @@ import java.io.File
  * fake, so the saving rules can be checked on the laptop without MuPDF.
  */
 interface PdfPages : Closeable {
+    companion object {
+        const val MAX_HITS_PER_PAGE = 100
+    }
+
+    fun searchPage(page: Int, query: String, maxHits: Int = MAX_HITS_PER_PAGE): List<List<Box>>
+
+    /** Whether [page] holds any text at all. */
+    fun hasText(page: Int): Boolean
+
     val pageCount: Int
     val wasRepaired: Boolean
 

@@ -158,6 +158,33 @@ class Viewport(
         return Box(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
     }
 
+    fun panToShow(box: Box): Boolean {
+        if (zoom <= 1.05f) return false
+        val visible = visiblePagePart()
+        if (box.x0 >= visible.x0 + 8 && box.x1 <= visible.x1 - 8 &&
+            box.y0 >= visible.y0 + 8 && box.y1 <= visible.y1 - 8) return false
+        x0 = (viewWidthPx - (box.x0 + box.x1) * pxPerPt()) / 2
+        y0 = (viewHeightPx - (box.y0 + box.y1) * pxPerPt()) / 2
+        clamp()
+        return visible != visiblePagePart()
+    }
+
+    /**
+     * A viewport for the same pages and [fit] in a view of that size, on the same page. At normal
+     * size the page is fitted; zoomed in, the zoom stays and what was in the middle of this view
+     * goes to the middle of the new one, as far as the page's edges allow.
+     */
+    fun resized(viewWidthPx: Int, viewHeightPx: Int): Viewport {
+        val fresh = Viewport(sizes, viewWidthPx, viewHeightPx, fit).also { it.goTo(page) }
+        if (zoom > 1.05f) {
+            val middle = screenToPage(this.viewWidthPx / 2f, this.viewHeightPx / 2f)
+            val at = fresh.pageToScreen().map(middle)
+            fresh.zoomAround(zoom, at.x, at.y)
+            fresh.panBy(at.x - viewWidthPx / 2f, at.y - viewHeightPx / 2f)
+        }
+        return fresh
+    }
+
     /** Display points on the page to screen pixels: what drawing the page needs. */
     fun pageToScreen(): Affine = Affine.scale(pxPerPt()).then(Affine.translate(shownX0, shownY0))
 

@@ -68,7 +68,7 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - Adds `fun withText(dir: File, pageLines: List<List<String>>, cropBox: Box? = null, rotate: Int = 0): File`: builds a valid PDF with Helvetica (`/F1` Type1 standard font) writing each line of text onto its page at known positions, with optional `/CropBox` and `/Rotate`.
   - Adds `fun imageOnly(dir: File): File`: a one-page PDF containing only a drawn PNG image and no text operators, standing in for a scanned page.
 
-- [ ] **Step 1: Failing tablet tests** in `PdfFileSearchTest`:
+- [x] **Step 1: Failing tablet tests** in `PdfFileSearchTest`:
   - `findsTextAndBoxesLandOnRenderedPixels`: builds a PDF with `"Thermodynamics"` at a known spot; `searchPage(0, "thermo")` returns 1 hit with 1 box; renders the page at 1 px/pt and checks that dark pixels lie inside that box's pixel coordinates.
   - `ignoresCaseAndDiacritics`: page with `"Résumé"` matches `"resume"` and `"RÉSUMÉ"`.
   - `wrappedMatchStaysOneHitWithTwoBoxes`: two lines `"electro"` and `"magnetism"` (or a two-word phrase `"heat\ntransfer"` across two lines); `searchPage(0, "heat transfer")` returns 1 occurrence whose `List<Box>` has 2 boxes on distinct y bands.
@@ -77,9 +77,10 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - `maxHitsCapsOccurrences`: page with 10 copies of `"ion"`; `searchPage(0, "ion", maxHits = 3)` returns 3 hits.
   - `blankQueryAndImageOnlyPageReturnEmpty`: `searchPage(0, "   ")` and `searchPage(0, "hello")` on `TestPdfs.imageOnly(dir)` both return `emptyList()`.
 - [ ] **Step 2: Run** on the tablet (`-e class com.fzizzle.epapernotes.pdf.PdfFileSearchTest`). Expected: fails to compile (`searchPage` missing).
-- [ ] **Step 3: Implement** `PdfPages.searchPage`, `PdfFile.searchPage`, `FakePdfPages.searchPage` and the `TestPdfs` helpers.
+- [x] **Step 3: Implement** `PdfPages.searchPage`, `PdfFile.searchPage`, `FakePdfPages.searchPage` and the `TestPdfs` helpers.
+- [x] Laptop portion of Step 4: full unit suite passed and Android tests compiled.
 - [ ] **Step 4: Run** `PdfFileSearchTest` on the tablet, then the laptop suite (`./gradlew :app:testDebugUnitTest -q`). Expected: all pass. Record in `docs/superpowers/findings-log.md` whether `Page.search` returned `null` or empty on no hits and confirm `p.bounds` behaviour on cropped and rotated pages.
-- [ ] **Step 5: Commit.** `git commit -m "find: page text search through MuPDF in display-point space"`
+- [x] **Step 5: Commit.** `git commit -m "find: page text search through MuPDF in display-point space"`
 
 ### Task 2: Search state, scan order and stepping (`DocumentFind`)
 
@@ -110,7 +111,7 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
     - `val isCapped: Boolean`
   - Constant: `const val MAX_HITS_TOTAL = 500`
 
-- [ ] **Step 1: Failing laptop tests** in `DocumentFindTest`:
+- [x] **Step 1: Failing laptop tests** in `DocumentFindTest`:
   - `pageOrderStartsAtCurrentPageAndWrapsAround`: 5 pages starting at page 3 gives `[3, 4, 0, 1, 2]`; starting at 0 gives `[0, 1, 2, 3, 4]`.
   - `firstHitOnOrAfterStartPageBecomesActive`: starting at page 2, adding 2 hits on page 3 activates the first hit on page 3 (`currentIndex == 0`, returns that hit).
   - `earlierPageHitsInsertBeforeActiveWithoutJumping`: after page 3's hit is active (`1 / 2`), adding 3 hits on page 0 keeps page 3's hit active and shifts `currentIndex` to 3 (`4 / 5`), returning `null`.
@@ -119,10 +120,10 @@ Checked directly against the cached jars before planning (`javap` on `~/.gradle/
   - `stepOnSamePageReportsOldAndNewHits`: stepping between two hits on page 1 gives `pageChanged = false` and `previousOnSamePage` equal to the first hit; stepping to page 2 gives `pageChanged = true` and `previousOnSamePage = null`.
   - `globalCapStopsFurtherHitsAndMarksCapped`: `maxTotalHits = 3`, adding 2 + 2 hits keeps 3, sets `isCapped = true`, and `statusText()` after `finish()` reads `"1 / 3+"`.
   - `emptySearchShowsScannedPagesNote`: `finish()` with 0 hits gives `"Nothing found — scanned pages have no text"`.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentFindTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `main/doc/DocumentFind.kt`.
-- [ ] **Step 4: Run** `--tests '*DocumentFindTest'`. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "find: search order, document-order hits, and prev/next stepping"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentFindTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `main/doc/DocumentFind.kt`.
+- [x] **Step 4: Run** `--tests '*DocumentFindTest'`. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "find: search order, document-order hits, and prev/next stepping"`
 
 ### Task 3: Chunked, cancellable search on `DocumentSession`
 
@@ -147,7 +148,7 @@ How it runs on the worker (mirroring `redrawFaultyInkFrom`, `DocumentSession.kt:
   - After the chunk, if pages remain and `token == findToken`, posts the next chunk via `scheduler.post { ... }` so page renders, strokes, erases, autosaves and `close()` run in between.
 - `invalidateFind()` is called from: `find(...)`, `cancelFind()`, `close()`, `changePages(...)` (when `saved` is true, before `PagesRenumbered`), `reloadOnWorker(...)` (when swapped, before `Reloaded`), and `applyPending()` when `rotated` is true (`RotatePages` invalidates display-point boxes).
 
-- [ ] **Step 1: Failing laptop tests** in `DocumentSessionTest`:
+- [x] **Step 1: Failing laptop tests** in `DocumentSessionTest`:
   - `findSearchesFromStartPageInChunksAndDeliversAllHits`: 12-page `FakePdfPages` with hits on pages 1, 7 and 10, `startPage = 6`; verifies pages are visited starting at 6, wrapping to 0..5, all hits delivered, and `onDone(cancelled = false)` called once.
   - `otherWorkerTasksRunBetweenFindChunks`: 12-page `FakePdfPages` whose `duringSearch` posts a `runOnDocument` task on page 6; verifies that task runs before page 11 is searched (proving chunks yield to the scheduler queue).
   - `aNewFindCancelsThePreviousOne`: start find A; during page 0's `duringSearch`, start find B; verify A receives `onDone(cancelled = true)` and stops visiting pages while B completes with `onDone(cancelled = false)`.
@@ -156,10 +157,10 @@ How it runs on the worker (mirroring `redrawFaultyInkFrom`, `DocumentSession.kt:
   - `addingOrRemovingAPageCancelsFind`: call `session.addPageAfter(0)` during chunk 1; search stops with `cancelled = true`.
   - `rotatingAPageCancelsFind`: call `session.rotate(listOf(0))` during chunk 1; search stops with `cancelled = true`.
   - `aDamagedPageDoesNotStopTheRestOfTheSearch`: page 1 throws `RuntimeException` in `searchPage`, page 2 has a hit; page 2's hit is still delivered and `onDone(cancelled = false)` fires.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentSessionTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `find`, `cancelFind` and cancellation hooks in `DocumentSession.kt`.
-- [ ] **Step 4: Run** `--tests '*DocumentSessionTest'`, then the full laptop suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "find: chunked, cancellable PDF search on the document worker"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*DocumentSessionTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `find`, `cancelFind` and cancellation hooks in `DocumentSession.kt`.
+- [x] **Step 4: Run** `--tests '*DocumentSessionTest'`, then the full laptop suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "find: chunked, cancellable PDF search on the document worker"`
 
 ### Task 4: Hit overlays in `PageView`, zoom panning in `Viewport`, and partial refresh in `PanelRefresh`
 
@@ -184,14 +185,14 @@ Drawing rules in `PageView.onDraw` (right after the page bitmap and sharp patch,
   - **Active hit (`i == findActive`):** stronger translucent amber fill (`Color.argb(120, 255, 160, 0)`) PLUS a crisp solid black outline (`Color.BLACK`, `2.5f` px stroke, outset by 2 px so it never crowds the letters) around each `Box` of the occurrence (both boxes if wrapped across two lines).
   - Coordinates mapped via `toScreen.map(Pt(box.x0, box.y0))` and `toScreen.map(Pt(box.x1, box.y1))` — the same transform as the page bitmap and sharp patch, so rotation, cropping, Trim margins and zoom all line up to the pixel.
 
-- [ ] **Step 1: Failing laptop tests** in `ViewportTest`:
+- [x] **Step 1: Failing laptop tests** in `ViewportTest`:
   - `panToShowDoesNothingAtNormalSize`: at zoom 1, returns `false` and `visiblePagePart()` is unchanged.
   - `panToShowDoesNothingWhenHitIsAlreadyVisible`: zoomed to 2×, hit inside `visiblePagePart()`, returns `false`.
   - `panToShowCentresAnOffScreenHitWhenZoomed`: zoomed to 3× at top-left, hit near bottom-right; returns `true` and the hit box is now inside `visiblePagePart()`, still clamped within page edges.
-- [ ] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ViewportTest'`. Expected: fails to compile.
-- [ ] **Step 3: Implement** `Viewport.panToShow`, `PageView` hit overlay methods and `onDraw` drawing, and `PanelRefresh.area`.
-- [ ] **Step 4: Run** the laptop suite. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "find: draw hit overlays in PageView, pan zoomed hits into view, and add partial-rect GU refresh"`
+- [x] **Step 2: Run** `./gradlew :app:testDebugUnitTest -q --tests '*ViewportTest'`. Expected: fails to compile.
+- [x] **Step 3: Implement** `Viewport.panToShow`, `PageView` hit overlay methods and `onDraw` drawing, and `PanelRefresh.area`.
+- [x] **Step 4: Run** the laptop suite. Expected: all pass.
+- [x] **Step 5: Commit.** `git commit -m "find: draw hit overlays in PageView, pan zoomed hits into view, and add partial-rect GU refresh"`
 
 ### Task 5: "Find in document" menu item, query dialog, and slim results bar (`FindBar`)
 
@@ -232,9 +233,10 @@ Behaviour in `WritingActivity`:
   - Turning pages manually while `FindBar` is open: `pageArrived(page)` updates `pages.setFindHits(page, ...)` with any hits already found on that page so hits stay highlighted when browsing manually.
   - `pagesRenumbered(...)` (page added/removed/reloaded) and `RotatePages` (`SessionEvent.PageChanged` with `rotated = true`): call `closeFind()` so no hit box is ever drawn on the wrong page or at pre-rotation coordinates.
 
-- [ ] **Step 1: Add `Glyph.CLOSE`** in `StripButton.kt`.
-- [ ] **Step 2: Create `FindBar.kt`** matching Jot's strip look.
-- [ ] **Step 3: Wire `WritingActivity.kt`** (`"Find in document"`, `askForFind`, `startFind`, `stepFind`, `closeFind`, `onBackPressed`, `pageArrived`, rotation/renumbering cleanup, partial refresh on same-page step).
+- [x] **Step 1: Add `Glyph.CLOSE`** in `StripButton.kt`.
+- [x] **Step 2: Create `FindBar.kt`** matching Jot's strip look.
+- [x] **Step 3: Wire `WritingActivity.kt`** (`"Find in document"`, `askForFind`, `startFind`, `stepFind`, `closeFind`, `onBackPressed`, `pageArrived`, rotation/renumbering cleanup, partial refresh on same-page step).
+- [x] Laptop portion of Step 4: full unit suite and debug build passed.
 - [ ] **Step 4: Run** laptop suite and tablet suite (`-e notPackage com.fzizzle.epapernotes.check`). Expected: all pass.
 - [ ] **Step 5: Check by hand on the tablet** (debug build, scratch PDFs pushed to `/sdcard/Documents/jot-find-scratch`):
   - Multi-page textbook PDF: open `⋯` -> "Find in document", search a word appearing on multiple pages and twice on one page. Confirm `"1 / N"` starts on or after the current page, page jumps give one REGAL refresh (`adb logcat -s Notes`), same-page Next/Prev redraws without a full-page flash, and writing with the pen still works below the bar.
@@ -243,7 +245,7 @@ Behaviour in `WritingActivity`:
   - Open an image-only (scanned) PDF and search: shows `"Nothing found — scanned pages have no text"` plainly.
   - Tap Close (`×`) and also test Back closing the bar instead of leaving the document.
   - Record the partial-rect `GU` refresh result and search time on a long deck in `docs/superpowers/findings-log.md`.
-- [ ] **Step 6: Commit.** `git commit -m "writing: find text in the open PDF with hit overlays and a slim results bar"`
+- [x] **Step 6: Commit.** `git commit -m "writing: find text in the open PDF with hit overlays and a slim results bar"`
 
 ### Task 6: Owner checklist and records
 
@@ -251,7 +253,7 @@ Behaviour in `WritingActivity`:
 - Create: `notes/TESTING-find-in-pdf.md`
 - Modify: `docs/superpowers/specs/2026-11-07-epaper-pdf-notes-design.md` (§6.2), `README.md`, `TODO.md`, `docs/superpowers/findings-log.md`
 
-- [ ] **Step 1:** Write `notes/TESTING-find-in-pdf.md` in the style of the other checklists: find a word in a multi-page lecture deck from `⋯` › Find in document; check the bar shows the query, `"1 / N"`, ‹, ›, ×; step between two hits on the same page (no full flash) and across pages (one clean turn); search for a phrase that wraps across two lines; rotate a page and search again; zoom in and step to a hit off screen; write a stroke while results show and close the bar (stroke stays, highlights go); try a scanned/image-only PDF (plain "no text" message); Back closes the bar before leaving the document.
-- [ ] **Step 2:** Update spec §6.2 (one bullet on Find in document under `⋯`), `README.md` ("What it does"), and `TODO.md` (note Find in document built, distinct from cross-library full-text search).
+- [x] **Step 1:** Write `notes/TESTING-find-in-pdf.md` in the style of the other checklists: find a word in a multi-page lecture deck from `⋯` › Find in document; check the bar shows the query, `"1 / N"`, ‹, ›, ×; step between two hits on the same page (no full flash) and across pages (one clean turn); search for a phrase that wraps across two lines; rotate a page and search again; zoom in and step to a hit off screen; write a stroke while results show and close the bar (stroke stays, highlights go); try a scanned/image-only PDF (plain "no text" message); Back closes the bar before leaving the document.
+- [x] **Step 2:** Update spec §6.2 (one bullet on Find in document under `⋯`), `README.md` ("What it does"), and `TODO.md` (note Find in document built, distinct from cross-library full-text search).
 - [ ] **Step 3:** Install the release build back on the tablet (`./gradlew :app:installRelease`) and remove `/sdcard/Documents/jot-find-scratch`.
-- [ ] **Step 4: Commit.** `git commit -m "find: owner checklist and records"`
+- [x] **Step 4: Commit.** `git commit -m "find: owner checklist and records"`

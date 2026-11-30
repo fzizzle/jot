@@ -14,6 +14,29 @@ class ViewportTest {
     private val landscape = SizePt(792f, 612f)
     private fun viewport() = Viewport(listOf(portrait, landscape, portrait), viewWidthPx = 1860, viewHeightPx = 2300)
 
+    @Test fun panToShowDoesNothingAtNormalSize() {
+        val v = viewport()
+        val before = v.visiblePagePart()
+        assertFalse(v.panToShow(Box(550f, 700f, 600f, 760f)))
+        assertEquals(before, v.visiblePagePart())
+    }
+
+    @Test fun panToShowDoesNothingWhenHitIsAlreadyVisible() {
+        val v = viewport()
+        v.zoomAround(2f, 0f, 0f)
+        assertFalse(v.panToShow(Box(90f, 100f, 140f, 115f)))
+    }
+
+    @Test fun panToShowCentresAnOffScreenHitWhenZoomed() {
+        val v = viewport()
+        v.zoomAround(3f, 0f, 0f)
+        val hit = Box(550f, 700f, 600f, 760f)
+        assertTrue(v.panToShow(hit))
+        val part = v.visiblePagePart()
+        assertTrue(part.x0 <= hit.x0 && part.x1 >= hit.x1 && part.y0 <= hit.y0 && part.y1 >= hit.y1)
+        assertTrue(part.x1 <= portrait.w + 1 && part.y1 <= portrait.h + 1)
+    }
+
     private fun corners(v: Viewport, size: SizePt): Pair<Pt, Pt> {
         val m = v.pageToScreen()
         return m.map(Pt(0f, 0f)) to m.map(Pt(size.w, size.h))
@@ -377,5 +400,36 @@ class ViewportTest {
         assertFalse(v.turn(forward = true, keepZoom = true))
         assertEquals(1, v.page)
         assertEquals(part, v.visiblePagePart())
+    }
+
+    @Test fun resizedFitsThePageAgainAtNormalSize() {
+        val r = viewport().resized(1860, 2217)
+        assertEquals(1f, r.zoom, 1e-4f)
+        assertEquals(minOf(1860f / 612, 2217f / 792), r.pxPerPt(), 1e-4f)
+    }
+
+    @Test fun resizedKeepsTheZoomAndTheMiddle() {
+        val v = viewport().also { it.goTo(2) }
+        v.zoomAround(3f, 930f, 1150f)
+        v.panBy(100f, 150f)
+        val middle = v.screenToPage(930f, 1150f)
+        val r = v.resized(1860, 2217)
+        assertEquals(v.page, r.page)
+        assertEquals(3f, r.zoom, 1e-4f)
+        val after = r.screenToPage(930f, 1108.5f)
+        assertEquals(middle.x, after.x, 1f)
+        assertEquals(middle.y, after.y, 1f)
+    }
+
+    @Test fun resizedStaysInsideThePage() {
+        val v = viewport()
+        v.zoomAround(3f, 1860f, 2300f)
+        val r = v.resized(1860, 2217)
+        assertEquals(3f, r.zoom, 1e-4f)
+        // The page's own corner is still in the view's corner: not short of it, not past it.
+        // (visiblePagePart is cut to the page, so it couldn't tell.)
+        val corner = r.screenToPage(1860f, 2217f)
+        assertEquals(612f, corner.x, 1f)
+        assertEquals(792f, corner.y, 1f)
     }
 }

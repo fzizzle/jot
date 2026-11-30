@@ -85,11 +85,13 @@ What the library shows beyond that (owner's decisions, 2026-11-12; [library desi
 
 Layout: the PDF pages fill the screen. A **thin top strip** (a little under 5% of the height, 4.4% since 2026-11-10, always visible, one row) holds, left to right:
 
-`← library · file name · pen · highlighter · eraser · lasso select · snip · undo · redo · paste · fit · ⋯ page menu · ‹ page ›`
+`← library · find · file name · pen · highlighter · eraser · lasso select · snip · undo · redo · paste · fit · ⋯ page menu · ‹ page ›`
 
 How the strip is laid out (owner's decision, 2026-11-10): ← sits at the left edge, followed by the open file's name in grey, cut from the front when it's too long so its end shows; it never moves the island (owner, UI review decision 2, 2026-11-12). The tools, undo and redo sit together on a capsule (the "island") centred on the screen. ⋯ and the page indicator sit at the right edge. The island picks out the chosen tool. Tapping a tool shows it at once, with one quick flash, because fast-ink is on. Holding a pen button doesn't change the island: that would flash the screen at every press (owner's choice). The status bar is hidden on the writing screen, so the strip sits at the very top with even space around it. The island is white with a black outline (owner's choice, 2026-11-10).
 
 The page menu holds **rotate this page**, **rotate all pages**, **add a dotted page after this one** (and **remove this added page**, on a page the app added; section 6.5), and the reading settings below. On the last page, › becomes **+**, which adds a dotted page after it.
+
+- **Find in document**, the magnifier beside ← (owner, 2026-11-30: a button on the strip, not an item under ⋯), searches the open PDF from the current page. It sits on the left because another square on the right would push the island off centre on an upright screen; there it only shortens the file name. The results bar steps through occurrences, with an outline around the active match. The bar, the page and the first hit appear together in one update when the hit and picture are ready in time. A jump to a hit on another page waits for its picture for up to 300 ms. Opening and closing the bar keeps the zoom and place on the page. Closing the bar removes the highlights.
 
 Added on 2026-11-12 (owner's decisions; [writing screen design plan](../plans/2026-11-12-writing-screen-design.md)):
 
