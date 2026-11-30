@@ -214,6 +214,15 @@ Built task by task by GPT Sol and Gemini Neon agents, each task reviewed by the 
 - **Task 5:** no picture of the page on show causes a show while any jump waits. × and Back close the bar once the pen and the fingers are up. A new search stops the one before it at once. A first show with no hit to show also waits for the page's picture at its new size.
 - **Task 6:** the look for text reads every page of a file of 20 pages or fewer, otherwise 20 spread evenly from the first page to the last (this plan's first formula took the first 20 of a 39-page file). A page whose text can't be read is not taken for a blank one.
 
+- **The final review** (the whole branch, by both models, each on its own) asked for one more round, all of it done:
+  - the screen takes the pen at once when a search starts, as it did before Task 5, so a stroke begun as the find dialog closes is kept;
+  - × or Back stops the search and a waiting jump at once, and the bar goes when the pen is up;
+  - a quick step back onto the page on show redraws all of that page's marks, and that page keeps its marks while a jump to another page waits;
+  - a waiting jump stays through a pause and goes on return; nothing of Find reaches the screen while the app is paused; any page turned by hand forgets a waiting jump;
+  - Find's small update shows the whole page instead when strokes written in the last half second are not yet in the page's picture, and it leaves a held clean refresh alone;
+  - a search that fails outright still ends, and a page that gave 100 hits marks the count with "+".
+  Parked there, with the reason: the instant between a jump's last look at the pen and its page change, which every page change in the app shares (TODO.md).
+
 ## Decisions made by the planner, not the owner
 
 - The two new lines of words: "Nothing found" and "Nothing found: this looks like a scan, with no text". Only 20 pages are looked at for text, so the second says "looks like".

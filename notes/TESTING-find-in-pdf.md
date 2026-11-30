@@ -20,5 +20,9 @@
 12. Tap › to jump to a hit on another page and start a stroke while the jump is waiting for the page's picture. Check that the page changes only after you lift the pen. Go back and check that the stroke stayed on the page where you wrote it.
 13. Tap › twice quickly. Check that the page and the count both match the hit reached by the second tap.
 14. With the bar open, start a stroke and tap × before lifting the pen. Check that the bar stays open until the pen is up and your fingers are off the screen. Open the bar again and repeat with Back. The document should stay open.
-15. Record the test results, rotated and cropped alignment, same-page GU and cross-page REGAL behaviour, and the deck size and search time in [the findings log](../docs/superpowers/findings-log.md).
-16. Restore the release app with `./gradlew :app:installRelease` and remove the scratch folder `/sdcard/Documents/jot-find-scratch`.
+15. Tap **Find** and start a stroke at once, as the dialog closes. Check that the stroke is kept and that the first hit shows after the pen lifts.
+16. Write a stroke, then within half a second tap › to a hit on the same page. Check that the stroke stays on the screen.
+17. Tap › to a hit on another page, start a stroke before the page changes, and tap × with the pen still down. Check that the bar closes after the pen lifts and that the page does not change.
+18. Tap › to a hit on another page and put the tablet to sleep at once. Wake it and check that the page and the count agree.
+19. Record the test results, rotated and cropped alignment, same-page GU and cross-page REGAL behaviour, and the deck size and search time in [the findings log](../docs/superpowers/findings-log.md).
+20. Restore the release app with `./gradlew :app:installRelease` and remove the scratch folder `/sdcard/Documents/jot-find-scratch`.
