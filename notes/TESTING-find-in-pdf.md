@@ -8,7 +8,7 @@
    adb shell am instrument -w -e notPackage com.fzizzle.epapernotes.check com.fzizzle.epapernotes.test/androidx.test.runner.AndroidJUnitRunner
    ```
 
-3. Start partway through the lecture deck. Open **⋯ › Find in document**, type a recurring word and tap **Find**. Check the first outlined hit is on or after the starting page if that part contains a match. Its position in the final count includes earlier pages. The bar should show the query, the count, ‹, › and ×.
+3. Start partway through the lecture deck. Check that the magnifier sits beside ← on the strip, the tools are still centred and the file name still shows its end, upright and sideways. Tap the magnifier, type a recurring word and tap **Find**. Check the first outlined hit is on or after the starting page if that part contains a match. Its position in the final count includes earlier pages. The bar should show the query, the count, ‹, › and ×.
 4. Step between two hits on one page. Look for a clean change of outline and count without a full-page flash. Step across pages and check for one clean REGAL refresh. Turn a page manually, then use ‹ or › again.
 5. Tap the query and use keyboard Search to find a phrase split over two lines. Both lines should share one position in the count. Check that Cancel preserves the current search.
 6. Rotate a page and search again. Try the cropped file with Trim margins on and off. Check the outline against the letters. At 3× zoom, step to a hit outside the view on the same page. Check that the view moves to the hit and the text sharpens.

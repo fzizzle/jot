@@ -404,7 +404,10 @@ class WritingActivity : Activity() {
                 it.setOnClickListener { onClick() }
                 row.addSquare(it, gaps)
             }
-        button(left, Glyph.BACK, "Back to the list", gaps = 0) { leave() }
+        button(left, Glyph.BACK, "Back to the list") { leave() }
+        // Find, beside the name of the file it searches. On this side it only shortens the file
+        // name: another square on the right would push the island off centre on an upright screen.
+        button(left, Glyph.SEARCH, "Find in document", gaps = 0) { askForFind() }
         toolButtons = mapOf(
             Tool.PEN to button(island, Glyph.PEN, "Pen") { tapInkTool(Tool.PEN) },
             Tool.HIGHLIGHTER to button(island, Glyph.HIGHLIGHTER, "Highlighter") { tapInkTool(Tool.HIGHLIGHTER) },
@@ -1395,8 +1398,10 @@ class WritingActivity : Activity() {
         redrawWhenChanged += page
     }
 
+    /** The strip's magnifier, or a tap on the query in the find bar: asks for the words to find. */
     private fun askForFind() {
-        if (pen.isWriting || screenPenDown || pageChangeUnderWay) return
+        // Not before the document is on screen, and not over another window (a style popup, the page menu).
+        if (!documentShown || dialogOpen || pen.isWriting || screenPenDown || pageChangeUnderWay) return
         windowsOpen++
         pausePenAndRedraw()
         val input = EditText(this).apply {
@@ -1573,8 +1578,6 @@ class WritingActivity : Activity() {
         }
         // A submenu, not a second menu: it stays one menu to Android, so the dismiss below
         // comes once, when the last of it closes, and fast-ink stays paused in between.
-        menu.menu.add(LOOK_GROUP, Menu.NONE, Menu.NONE, "Find in document")
-            .setOnMenuItemClickListener { askForFind(); true }
         val looks = menu.menu.addSubMenu(LOOK_GROUP, Menu.NONE, Menu.NONE, "Contrast: ${contrast.label()}")
         Contrast.values().forEach { c ->
             looks.add(c.label()).setChecked(c == contrast).setOnMenuItemClickListener { chooseContrast(c); true }

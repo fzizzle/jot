@@ -43,7 +43,7 @@ I wanted a note-taking app that was fast and focused. I also needed it to work w
 
 - **Library:** your folders as a thumbnail grid. Rename, move, delete and make folders. Changes made outside the app show up by themselves. Works from the SD card.
 - **Search:** a magnifier in the top row finds PDFs anywhere in the library by the words of their name.
-- **Find in document** in the writing screen’s ⋯ menu finds words and phrases in the open PDF. Use ‹ and › to move between matches. Scanned pages need a text layer to be searchable.
+- **Find in document:** a magnifier in the writing screen’s strip finds words and phrases in the open PDF. Use ‹ and › to move between matches. Scanned pages need a text layer to be searchable.
 - **Pen** writes pressure-sensitive strokes in black, blue, red or green.
 - **Highlighter** marks text in translucent yellow, green, blue or pink. Tap either selected tool again to choose its colour or size (Fine, Medium or Bold). Jot remembers each tool’s choices.
 - **Eraser:** removes a whole stroke.
