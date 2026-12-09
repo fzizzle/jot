@@ -49,6 +49,7 @@ interface IndexStore {
     /** Runs [block] as one write, so a search waits at most for one batch. */
     fun <T> inBatch(block: () -> T): T
 
+    /** The PDFs whose name holds every one of [words]: how many in all, and up to [cap] of them in display order ([NameMatch.arrange]). */
     fun search(words: List<String>, cap: Int): Matches
 
     /** True once a full re-read has finished: until then the index may be missing folders. */

@@ -207,7 +207,7 @@ class TileView(context: Context) : View(context), LibraryItemView {
     }
 
     /** The marks changed for the entry on this tile: say, its thumbnail came, and with it whether it has writing. */
-    override fun showMarks(marks: TileMarks) {
+    fun showMarks(marks: TileMarks) {
         if (marks == this.marks) return
         this.marks = marks
         invalidate()

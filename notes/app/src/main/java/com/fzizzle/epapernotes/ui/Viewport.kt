@@ -64,12 +64,6 @@ class Viewport(
         clamp() // at normal size, clamping is centring
     }
 
-    /** Returns false at the last page. */
-    fun next(): Boolean = turn(forward = true, keepZoom = false)
-
-    /** Returns false at the first page. */
-    fun previous(): Boolean = turn(forward = false, keepZoom = false)
-
     /** The same page, whole (or its box) and centred again: what the Fit button does. */
     fun fit() = goTo(page)
 
@@ -170,11 +164,12 @@ class Viewport(
     }
 
     /**
-     * A viewport for the same pages and [fit] in a view of that size, on the same page. At normal
-     * size the page is fitted; zoomed in, the zoom stays and what was in the middle of this view
-     * goes to the middle of the new one, as far as the page's edges allow.
+     * A viewport for the same pages in a view of that size, on the same page, with [fit] (new
+     * boxes to fit the pages to, or the same). At normal size the page is fitted; zoomed in, the
+     * zoom stays and what was in the middle of this view goes to the middle of the new one, as
+     * far as the page's edges allow.
      */
-    fun resized(viewWidthPx: Int, viewHeightPx: Int): Viewport {
+    fun resized(viewWidthPx: Int, viewHeightPx: Int, fit: List<Box>? = this.fit): Viewport {
         val fresh = Viewport(sizes, viewWidthPx, viewHeightPx, fit).also { it.goTo(page) }
         if (zoom > 1.05f) {
             val middle = screenToPage(this.viewWidthPx / 2f, this.viewHeightPx / 2f)

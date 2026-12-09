@@ -21,7 +21,6 @@ class StrokeStyle(
     val opacity: Float,
     val minWidth: Float,
     val maxWidth: Float,
-    private val squared: Boolean = false,
     /** The pressure range, in points, the live line is set from; the saved range by default. */
     private val liveSpan: Float = maxWidth - minWidth,
     /** The live line's width at no pressure, in screen pixels at any zoom; 0 when it has none. */
@@ -30,12 +29,12 @@ class StrokeStyle(
 
     /**
      * Width at a point: between [from] (no pressure; the style's [minWidth] unless the stroke has
-     * its own) and that plus the style's range (full), straight-line or by pressure squared,
-     * times [scale] (the stroke's `widthScale`).
+     * its own) and that plus the style's range (full), by pressure squared, times [scale] (the
+     * stroke's `widthScale`). The highlighter has no range: one width at any pressure.
      */
     fun widthAt(pressure: Float, scale: Float = 1f, from: Float? = null): Float {
         val p = pressure.coerceIn(0f, 1f)
-        return ((from ?: minWidth) + (maxWidth - minWidth) * (if (squared) p * p else p)) * scale
+        return ((from ?: minWidth) + (maxWidth - minWidth) * p * p) * scale
     }
 
     /**
@@ -62,7 +61,7 @@ class StrokeStyle(
          * 1.2 x 0.8 to 3.2 pt, the SDK's curve for the live line below; measured, see above. The
          * live line's floor is 1.2 x the SDK's 2 px, which is the 0.96 pt here at 2.5 px/pt.
          */
-        private val PEN = StrokeStyle(floatArrayOf(0f, 0f, 0f), opacity = 1f, minWidth = 0.96f, maxWidth = 3.84f, squared = true, liveSpan = 2.4f, liveFloorPx = 2.4f)
+        private val PEN = StrokeStyle(floatArrayOf(0f, 0f, 0f), opacity = 1f, minWidth = 0.96f, maxWidth = 3.84f, liveSpan = 2.4f, liveFloorPx = 2.4f)
 
         // Wide and see-through, so the printed text underneath stays readable.
         private val HIGHLIGHTER = StrokeStyle(floatArrayOf(1f, 0.92f, 0.23f), opacity = 0.4f, minWidth = 12f, maxWidth = 12f)

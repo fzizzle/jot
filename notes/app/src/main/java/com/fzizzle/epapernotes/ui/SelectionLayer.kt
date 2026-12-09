@@ -330,18 +330,11 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
         }
     }
 
-    /** One item's preview built from its points: thin grey lines where the ink will go; a picture as its outline. */
+    /** The preview of a stroke of one point, the only item without a ready-made line ([previewPath]): its dot. */
     private fun drawPreview(canvas: Canvas, item: Item, pdfToScreen: Affine) {
-        val path = Path()
-        val pts = when (item) {
-            is InkItem -> item.stroke.points.map { pdfToScreen.map(Pt(it.x, it.y)) }
-            is ImageItem -> with(item.box) { listOf(Pt(x0, y0), Pt(x1, y0), Pt(x1, y1), Pt(x0, y1), Pt(x0, y0)).map { pdfToScreen.map(it) } }
-        }
-        if (pts.isEmpty()) return
-        path.moveTo(pts[0].x, pts[0].y)
-        pts.drop(1).forEach { path.lineTo(it.x, it.y) }
-        if (pts.size == 1) path.lineTo(pts[0].x + 1f, pts[0].y)
-        canvas.drawPath(path, grey)
+        val dot = (item as? InkItem)?.stroke?.points?.first() ?: return
+        val at = pdfToScreen.map(Pt(dot.x, dot.y))
+        canvas.drawLine(at.x, at.y, at.x + 1f, at.y, grey)
     }
 
     private val dashed = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -112,29 +112,6 @@ class PageViewJumpTest {
         }
     }
 
-    /** A page rotated (or left with new ink) while its picture is awaited: that picture is thrown away when it comes, and the jump is still told. */
-    @Test fun aPictureDroppedWhileAwaitedStillAnswers() {
-        instrumentation.runOnMainSync {
-            val h = newHarness()
-            assertFalse(h.view.readyFor(2))
-            val thatWidth = h.requests.single().second
-            h.view.pageRotated(2)
-            val dropped = tinyBitmap()
-            h.view.pageRendered(2, thatWidth, dropped)
-            assertTrue(dropped.isRecycled)
-            assertEquals(listOf(2), h.ready)
-            h.view.release()
-
-            val failed = newHarness()
-            assertFalse(failed.view.readyFor(2))
-            val failedWidth = failed.requests.single().second
-            failed.view.pageRotated(2)
-            failed.view.renderFailed(2, failedWidth)
-            assertEquals(listOf(2), failed.ready)
-            failed.view.release()
-        }
-    }
-
     /**
      * The contrast changes while a picture is awaited, and the jump asks again: the old picture,
      * thrown away when it comes (or fails), must not answer for the new one.

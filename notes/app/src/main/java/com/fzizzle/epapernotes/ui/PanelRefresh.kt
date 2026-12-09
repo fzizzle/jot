@@ -5,19 +5,20 @@ import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
 
 /**
- * How the library's grid goes onto the e-ink panel when a folder or its thumbnails come on:
- * REGAL, the update the owner chose for page turns (little flash, no ghost left), in place of
- * the panel's default for an app, which flashes the whole screen (lighter thumbnails plan,
- * decision 4, a trial: kept only if the owner prefers it).
- *
- * With [PenInput], the only place in the app that speaks to the Onyx SDK: the library has no
- * pen and no fast-ink, so it needs nothing else from it.
+ * How a view's new look goes onto the e-ink panel. With [PenInput], the only place in the app
+ * that speaks to the Onyx SDK.
  */
 object PanelRefresh {
     fun area(view: View, rect: android.graphics.Rect) {
         EpdController.invalidate(view, rect.left, rect.top, rect.right, rect.bottom, UpdateMode.GU)
     }
 
+    /**
+     * REGAL: little flash, no ghost left. The owner's choice (2026-11-10, over GC and GU) for a
+     * page shown anew and for the refresh after a zoom, and (2026-11-13) for the library's grid
+     * when a folder or its thumbnails come on. Left to itself the panel gives a view GC, a hard
+     * flash of the whole screen.
+     */
     fun gentle(view: View) {
         EpdController.invalidate(view, UpdateMode.REGAL)
     }

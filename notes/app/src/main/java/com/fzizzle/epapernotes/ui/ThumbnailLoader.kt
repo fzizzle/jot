@@ -10,7 +10,6 @@ import android.util.Log
 import android.util.LruCache
 import com.fzizzle.epapernotes.library.PdfEntry
 import com.fzizzle.epapernotes.library.PdfFacts
-import com.fzizzle.epapernotes.library.THUMB_MAX_HEIGHT_PX
 import com.fzizzle.epapernotes.library.ThumbnailCache
 import com.fzizzle.epapernotes.library.thumbWidthPx
 import com.fzizzle.epapernotes.pdf.PdfFile
@@ -119,9 +118,6 @@ class ThumbnailLoader(
 
     /** Main thread: whether any tile on screen still has neither a picture in memory nor a failure to make one. */
     fun waitingOnScreen(): Boolean = synchronized(lock) { onScreen.any { memory.get(key(it)) == null && key(it) !in failed } }
-
-    /** Whether [pdf]'s thumbnail couldn't be made this session (its tile stays the grey page). */
-    fun failedFor(pdf: PdfEntry): Boolean = synchronized(lock) { key(pdf) in failed }
 
     /** How many thumbnails this loader has drawn from a PDF (not read from the cache): for the log and for tests. */
     @Volatile internal var draws = 0

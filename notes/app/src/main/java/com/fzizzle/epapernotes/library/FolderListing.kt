@@ -1,6 +1,5 @@
 package com.fzizzle.epapernotes.library
 
-import com.fzizzle.epapernotes.storage.SafeSave
 import java.io.File
 
 /** One thing the library shows: a folder or a PDF. */
@@ -60,7 +59,7 @@ object FolderListing {
     /** How many PDFs a folder may hold and still be opened out ([list]). */
     const val OPEN_OUT_UP_TO = 3
 
-    internal fun isHidden(name: String) = name.startsWith(".") || SafeSave.isTempFile(name)
+    internal fun isHidden(name: String) = name.startsWith(".")
 
     internal fun isPdf(name: String) = name.endsWith(PDF_SUFFIX, ignoreCase = true)
 

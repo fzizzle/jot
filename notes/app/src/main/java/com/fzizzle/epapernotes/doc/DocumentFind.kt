@@ -3,7 +3,7 @@ package com.fzizzle.epapernotes.doc
 import com.fzizzle.epapernotes.ink.Box
 
 data class FindHit(val page: Int, val boxes: List<Box>)
-data class FindStep(val hit: FindHit, val pageChanged: Boolean, val previousOnSamePage: FindHit?)
+data class FindStep(val hit: FindHit, val previousOnSamePage: FindHit?)
 
 data class FindSnapshot(
     val query: String,
@@ -63,7 +63,7 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
         val old = hits.getOrNull(current) ?: return null
         current = Math.floorMod(current + delta, hits.size)
         val next = hits[current]
-        return FindStep(next, old.page != next.page, old.takeIf { it.page == next.page })
+        return FindStep(next, old.takeIf { it.page == next.page })
     }
 
     fun snapshot() = FindSnapshot(query, hits.toList(), current, searching, isCapped, noText)

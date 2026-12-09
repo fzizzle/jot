@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
-import android.widget.LinearLayout
 
 /**
  * The writing strip's island: the tools, then undo and redo, on one white capsule with a black

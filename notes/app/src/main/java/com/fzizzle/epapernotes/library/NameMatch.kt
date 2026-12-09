@@ -21,14 +21,6 @@ object NameMatch {
     fun words(query: String): List<String> =
         query.split(Regex("\\s+")).map { key(it) }.filter { it.isNotEmpty() }
 
-    /** True when every word of [query] is in [name]. An empty query matches nothing. */
-    fun matches(name: String, query: String): Boolean {
-        val words = words(query)
-        if (words.isEmpty()) return false
-        val k = key(name)
-        return words.all { k.contains(it) }
-    }
-
     /** A pattern for `LIKE ? ESCAPE '\'` that finds [word] anywhere, taking `\`, `%` and `_` literally. */
     fun likePattern(word: String): String {
         val escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

@@ -17,7 +17,6 @@ import com.fzizzle.epapernotes.library.IndexCheck
 import com.fzizzle.epapernotes.library.IndexDisk
 import com.fzizzle.epapernotes.library.Matches
 import com.fzizzle.epapernotes.library.NameMatch
-import com.fzizzle.epapernotes.library.SearchPreview
 import com.fzizzle.epapernotes.library.Volumes
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -235,7 +234,7 @@ class NameIndex internal constructor(
     }
 
     /**
-     * The first [SearchPreview.LIMIT] matches of [query] as the index holds them, for the preview
+     * The first [NameMatch.SEARCH_LIMIT] matches of [query] as the index holds them, for the preview
      * under the search box: one answer, on the main thread. The card isn't checked (Search does
      * that), so typing never reads it; only whether the library folder is there.
      */
@@ -288,7 +287,7 @@ class NameIndex internal constructor(
     private fun found(query: String, note: Note): SearchAnswer {
         val matches = try {
             val m = store.search(NameMatch.words(query), SEARCH_CAP)
-            Matches(m.total, NameMatch.arrange(m.hits, NameMatch.SEARCH_LIMIT))
+            Matches(m.total, m.hits.take(NameMatch.SEARCH_LIMIT))
         } catch (e: Exception) {
             // Still answered, so the screen isn't left waiting.
             Log.w("Notes", "index search failed", e)

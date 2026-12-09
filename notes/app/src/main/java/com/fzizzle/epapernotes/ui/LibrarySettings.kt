@@ -25,15 +25,6 @@ import java.util.concurrent.Executor
 class LibraryPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
-    init {
-        // The temporary start list kept the file opened last under its own name: carry it over once.
-        val old = context.getSharedPreferences("dev-start", Context.MODE_PRIVATE)
-        old.getString("last-opened", null)?.let { last ->
-            if (!prefs.contains(LAST_OPENED)) prefs.edit().putString(LAST_OPENED, last).apply()
-            old.edit().clear().apply()
-        }
-    }
-
     var root: File?
         get() = file(ROOT)
         set(value) = put(ROOT, value)
