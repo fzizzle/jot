@@ -11,7 +11,6 @@ import android.util.TypedValue
 import android.view.View
 import com.fzizzle.epapernotes.library.Entry
 import com.fzizzle.epapernotes.library.FolderEntry
-import com.fzizzle.epapernotes.library.PdfEntry
 import com.fzizzle.epapernotes.library.TileMarks
 
 /** What the library's tiles and rows share, so the grid can treat them alike. */
@@ -20,8 +19,6 @@ interface LibraryItemView {
 
     /** Grey as if pressed: its long-press menu is open, or it's the document just come back from. */
     var marked: Boolean
-
-    fun showMarks(marks: TileMarks)
 }
 
 /**
@@ -63,12 +60,6 @@ class RowView(context: Context) : View(context), LibraryItemView {
         this.detail = detail
         this.marks = marks
         if (!same) invalidate()
-    }
-
-    override fun showMarks(marks: TileMarks) {
-        if (marks == this.marks) return
-        this.marks = marks
-        invalidate()
     }
 
     override var marked = false

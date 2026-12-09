@@ -19,8 +19,8 @@ import java.io.File
  */
 class NameIndexDb private constructor(private val db: SQLiteDatabase) : IndexStore, Closeable {
     override var complete: Boolean
-        get() = meta(KEY_COMPLETE) == "1"
-        set(value) = setMeta(KEY_COMPLETE, if (value) "1" else "0")
+        get() = metaOf(db, KEY_COMPLETE) == "1"
+        set(value) = setMeta(db, KEY_COMPLETE, if (value) "1" else "0")
 
     override fun folder(path: String): KnownFolder? {
         val row = db.rawQuery("SELECT id, time, read_at FROM folders WHERE path = ?", arrayOf(path)).use {
@@ -108,11 +108,6 @@ class NameIndexDb private constructor(private val db: SQLiteDatabase) : IndexSto
 
     private fun idOf(path: String): Long? =
         db.rawQuery("SELECT id FROM folders WHERE path = ?", arrayOf(path)).use { if (it.moveToFirst()) it.getLong(0) else null }
-
-    private fun meta(key: String): String? =
-        db.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getString(0) else null }
-
-    private fun setMeta(key: String, value: String) = setMeta(db, key, value)
 
     companion object {
         const val LAYOUT = 1

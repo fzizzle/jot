@@ -7,7 +7,7 @@ import com.fzizzle.epapernotes.library.DiskFolder
 import com.fzizzle.epapernotes.library.FileIndexDisk
 import com.fzizzle.epapernotes.library.Hit
 import com.fzizzle.epapernotes.library.IndexDisk
-import com.fzizzle.epapernotes.library.SearchPreview
+import com.fzizzle.epapernotes.library.NameMatch
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
@@ -147,7 +147,7 @@ class NameIndexTest {
         index.startCheck(true).get(10, TimeUnit.SECONDS)
         val answer = index.previewed("week")
         assertEquals(205, answer.matches.total)
-        assertEquals((1..SearchPreview.LIMIT).map { Hit("", "Week $it.pdf") }, answer.matches.hits)
+        assertEquals((1..NameMatch.SEARCH_LIMIT).map { Hit("", "Week $it.pdf") }, answer.matches.hits)
     }
 
     @Test fun aPreviewWithTheCardOutSaysSo() {

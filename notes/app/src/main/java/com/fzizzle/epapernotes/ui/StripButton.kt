@@ -56,8 +56,6 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
     }
     private val path = Path()
 
-    private val isTool get() = glyph in TOOLS
-
     /** Whether this button sits on the writing strip's island rather than being a plain strip button. */
     var onIsland = false
         set(value) {
@@ -68,14 +66,6 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
 
     /** Dashes for the lasso and snip marks, sized to the tile. */
     private var dashes: DashPathEffect? = null
-
-    // Only on a real change: undo and redo are set after every stroke, and a needless redraw
-    // costs an e-ink refresh of the strip.
-    override fun setSelected(selected: Boolean) {
-        if (selected == isSelected) return
-        super.setSelected(selected)
-        invalidate()
-    }
 
     /**
      * Whether a press is drawn (inverted while held). Off on the writing strip: fast-ink keeps
@@ -127,12 +117,6 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
         penMark.close()
     }
 
-    override fun setEnabled(enabled: Boolean) {
-        if (enabled == isEnabled) return
-        super.setEnabled(enabled)
-        invalidate()
-    }
-
     override fun onDraw(canvas: Canvas) {
         val inverted = isEnabled && (isSelected || (isPressed && showsPress))
         // Greyed out when there's nowhere to go (‹ on the first page, › on the last, undo with nothing to undo).
@@ -152,13 +136,6 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
             canvas.drawCircle(cx, cy, s * 0.4f, ink)
         } else if (inverted) {
             canvas.drawColor(Color.BLACK)
-        }
-        if (isTool && !inverted && !onIsland) {
-            // A thin frame marks a tool you can pick; arrows don't need one.
-            ink.style = Paint.Style.STROKE
-            ink.strokeWidth = 2f
-            ink.color = Color.BLACK
-            canvas.drawRect(1f, 1f, width - 1f, height - 1f, ink)
         }
 
         ink.color = fg
@@ -379,9 +356,6 @@ class StripButton(context: Context, glyph: Glyph, description: String) : View(co
 
     companion object {
         private val DISABLED = Color.rgb(200, 200, 200)
-
-        /** The buttons that pick a tool: framed, and inverted while picked. */
-        private val TOOLS = setOf(Glyph.PEN, Glyph.HIGHLIGHTER, Glyph.ERASER, Glyph.LASSO, Glyph.SNIP)
 
         /** The same yellow the highlighter draws with in fast-ink (PenInput). */
         val HIGHLIGHTER_YELLOW = Color.rgb(255, 235, 59)

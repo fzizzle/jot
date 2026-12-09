@@ -127,7 +127,7 @@ class DocumentSessionTest {
     }
 
     @Test fun aDamagedPageDoesNotStopTheRestOfTheSearch() {
-        fake.failSearchOnPages += 1
+        fake.searchFailures[1] = IllegalStateException()
         fake.searchHits[2] = mutableMapOf("x" to occurrence)
         val found = mutableListOf<Int>()
         val done = mutableListOf<Boolean>()
@@ -197,7 +197,7 @@ class DocumentSessionTest {
     @Test fun aPageWhoseTextCantBeReadIsNotTakenForAScan() {
         fake = FakePdfPages(pages = 12).apply {
             pagesWithText = emptySet()
-            failTextOnPages += 4
+            textFailures[4] = IllegalStateException()
         }
         val calls = mutableListOf<String>()
         session().find("x", 0, onPage = { _, _ -> }, onNoText = { calls += "noText" }, onDone = { calls += "done:$it" })

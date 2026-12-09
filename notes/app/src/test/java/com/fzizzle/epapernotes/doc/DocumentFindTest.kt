@@ -36,10 +36,8 @@ class DocumentFindTest {
         val first = find.addPageHits(1, hits(2))
         find.addPageHits(2, hits(1))
         val same = find.step(1)!!
-        assertFalse(same.pageChanged)
         assertEquals(first, same.previousOnSamePage)
         val next = find.step(1)!!
-        assertTrue(next.pageChanged)
         assertNull(next.previousOnSamePage)
     }
     @Test fun globalCapStopsFurtherHitsAndMarksCapped() {

@@ -17,16 +17,12 @@ class SearchPreviewTest {
 
     @Test fun accentsAloneDontCount() = assertFalse(SearchPreview.wanted("é"))
 
-    @Test fun nothingTypedSaysNothing() = assertEquals("", SearchPreview.line(wanted = false, shown = 0, total = 0))
+    @Test fun noMatchSaysSo() = assertEquals("Nothing found.", SearchPreview.line(shown = 0, total = 0))
 
-    @Test fun noMatchSaysSo() = assertEquals("Nothing found.", SearchPreview.line(wanted = true, shown = 0, total = 0))
+    @Test fun allShownSaysNothing() = assertEquals("", SearchPreview.line(shown = 12, total = 12))
 
-    @Test fun allShownSaysNothing() = assertEquals("", SearchPreview.line(wanted = true, shown = 12, total = 12))
-
-    @Test fun twoHundredIsNotMany() = assertEquals("", SearchPreview.line(wanted = true, shown = 200, total = 200))
+    @Test fun twoHundredIsNotMany() = assertEquals("", SearchPreview.line(shown = 200, total = 200))
 
     @Test fun pastTheLimitIsCounted() =
-        assertEquals("Showing 200 of 1,234. Type more to narrow it.", SearchPreview.line(wanted = true, shown = 200, total = 1234))
-
-    @Test fun thePreviewHoldsAsManyAsSearchShows() = assertEquals(NameMatch.SEARCH_LIMIT, SearchPreview.LIMIT)
+        assertEquals("Showing 200 of 1,234. Type more to narrow it.", SearchPreview.line(shown = 200, total = 1234))
 }

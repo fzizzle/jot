@@ -7,7 +7,6 @@ import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.library.PdfEntry
 import com.fzizzle.epapernotes.library.PdfFacts
 import com.fzizzle.epapernotes.library.THUMB_MAX_HEIGHT_PX
-import com.fzizzle.epapernotes.library.THUMB_WIDTH_PX
 import com.fzizzle.epapernotes.library.ThumbnailCache
 import com.fzizzle.epapernotes.pdf.TestPdfs
 import java.io.File

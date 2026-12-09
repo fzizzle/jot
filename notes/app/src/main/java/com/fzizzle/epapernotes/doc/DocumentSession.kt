@@ -118,8 +118,6 @@ class DocumentSession(
     private var knownPageCount = 0
     private var applied = 0 // how many of `unsaved` are in `pages`: always the first ones, in order
     private var applyFailed = false // the PDF no longer matches the journal, so it's never saved
-    private var inkCheckNs = 0L // time spent looking for (and redrawing) old faulty ink since opening, for the log
-    private var inkCheckRedrawn = 0
     private var inkRedrawn = false // strokes were drawn again (redrawFaultyInk) since the last save: save even with nothing journaled
     private var inkPass = 0 // which pass of the ink redraw is the current one: a reload starts a new pass, and the old one stops
     private var known: FileIdentity? = null // the file as it was when opened or last saved
@@ -345,16 +343,13 @@ class DocumentSession(
         if (pass != inkPass) return
         val p = pages ?: return // closed
         if (page >= p.pageCount) {
-            System.err.println("DocumentSession: ink check ms=${inkCheckNs / 1_000_000} pages=${p.pageCount} redrawn=$inkCheckRedrawn")
             if (inkRedrawn) scheduleAutosave()
             return
         }
         var redrawn = redrawnHere
         var more = false
-        val started = System.nanoTime()
         try {
             val chunk = p.redrawFaultyInk(page, REDRAW_CHUNK)
-            inkCheckRedrawn += chunk.redrawn
             if (chunk.redrawn > 0) inkRedrawn = true
             redrawn += chunk.redrawn
             more = chunk.more
@@ -362,7 +357,6 @@ class DocumentSession(
             // Never a reason to stop: the strokes just stay as they were.
             System.err.println("DocumentSession: redrawing ink on page $page failed: $e")
         }
-        inkCheckNs += System.nanoTime() - started
         if (more) return scheduler.post { redrawFaultyInkFrom(page, redrawn, pass) }
         if (redrawn > 0) events(SessionEvent.InkRedrawn(page))
         scheduler.post { redrawFaultyInkFrom(page + 1, pass = pass) }
@@ -725,7 +719,6 @@ class DocumentSession(
     fun find(
         query: String,
         startPage: Int,
-        maxTotalHits: Int = DocumentFind.MAX_HITS_TOTAL,
         onPage: (Int, List<List<Box>>) -> Unit,
         onNoText: () -> Unit = {},
         onDone: (Boolean) -> Unit,
@@ -746,9 +739,9 @@ class DocumentSession(
                 val doc = pages
                 if (token != findToken.get() || doc == null) return@setup true
                 val needle = query.trim()
-                if (needle.isEmpty() || maxTotalHits <= 0) return@setup false
+                if (needle.isEmpty()) return@setup false
                 val order = DocumentFind(needle, startPage, doc.pageCount).pageOrder().iterator()
-                var remaining = maxTotalHits
+                var remaining = DocumentFind.MAX_HITS_TOTAL
 
                 fun chunk(): Boolean? {
                     if (pages !== doc) return true
@@ -769,7 +762,7 @@ class DocumentSession(
                     }
                     if (token != findToken.get()) return true
                     if (remaining <= 0 || !order.hasNext()) {
-                        if (remaining == maxTotalHits) {
+                        if (remaining == DocumentFind.MAX_HITS_TOTAL) {
                             val scan = looksLikeAScan(doc, token)
                             if (token != findToken.get()) return true
                             if (scan) onNoText()
@@ -1114,8 +1107,6 @@ class DocumentSession(
         // The old version's ink pass stops; the new version gets its own, from page 0.
         scheduler.cancel(REDRAW_INK)
         inkPass++
-        inkCheckNs = 0L
-        inkCheckRedrawn = 0
         scheduler.postDelayed(REDRAW_INK, REDRAW_INK_DELAY_MS) { redrawFaultyInkFrom(0) }
         checkRepair(opened)
         events(SessionEvent.HistoryChanged(canUndo = false, canRedo = false))
@@ -1258,7 +1249,7 @@ class DocumentSession(
 
     /**
      * Worker thread only. The one way into a "(my edits …)" copy: [p], with everything applied,
-     * is saved as a new file beside [file], and the session continues in it. Returns the copy.
+     * is saved as a new file beside [file], and the session continues in it.
      *
      * All or nothing. [SafeSave.createNew] never writes over a file that is already there, or
      * that arrives meanwhile. If the copy is on disk but the session can't move into it (its
@@ -1267,7 +1258,7 @@ class DocumentSession(
      * add another full copy under a new name. The failure is then thrown on, the session just
      * as it was, and each caller handles it its own way.
      */
-    private fun continueInCopy(p: PdfPages, why: CopyReason, notPlaced: Int = 0): File {
+    private fun continueInCopy(p: PdfPages, why: CopyReason, notPlaced: Int = 0) {
         val copy = CopyNames.myEdits(file, clock())
         SafeSave.createNew(copy) { p.saveTo(it) }
         try {
@@ -1283,7 +1274,6 @@ class DocumentSession(
         repairDecided = true
         waitingForRepairDecision = false
         events(SessionEvent.SavedToCopy(copy, why, notPlaced))
-        return copy
     }
 
     /**

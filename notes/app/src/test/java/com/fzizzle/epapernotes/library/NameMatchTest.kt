@@ -1,25 +1,23 @@
 package com.fzizzle.epapernotes.library
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NameMatchTest {
-    @Test fun everyWordMustBeInTheName() {
-        assertTrue(NameMatch.matches("Thermo Week 2 answers", "week ther"))
-        assertFalse(NameMatch.matches("Thermo Week 2 answers", "week chem"))
+    @Test fun aQueryIsSplitIntoItsWords() {
+        assertEquals(listOf("week", "ther"), NameMatch.words("  Week \t THER "))
     }
 
     @Test fun capitalsAndAccentsAreIgnored() {
-        assertTrue(NameMatch.matches("Résumé", "resume"))
-        assertTrue(NameMatch.matches("resume", "RÉSUMÉ"))
+        assertEquals("resume", NameMatch.key("Résumé"))
+        assertEquals(NameMatch.key("resume"), NameMatch.key("RÉSUMÉ"))
+        assertEquals(listOf("resume"), NameMatch.words("RÉSUMÉ"))
     }
 
-    @Test fun anEmptyQueryMatchesNothing() {
-        assertFalse(NameMatch.matches("a", ""))
-        assertFalse(NameMatch.matches("a", "   "))
-        assertTrue(NameMatch.words("  ").isEmpty())
+    @Test fun anEmptyQueryHasNoWords() {
+        assertTrue(NameMatch.words("").isEmpty())
+        assertTrue(NameMatch.words("   ").isEmpty())
     }
 
     @Test fun likeSpecialsAreEscaped() {

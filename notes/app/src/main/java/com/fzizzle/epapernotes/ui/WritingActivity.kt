@@ -14,11 +14,9 @@ import android.view.Gravity
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
-import android.text.InputType
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.FrameLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -135,7 +133,6 @@ class WritingActivity : Activity() {
     private lateinit var pasteButton: StripButton
     private lateinit var menuButton: StripButton
     private lateinit var fitButton: StripButton
-    private lateinit var island: IslandRow
     private lateinit var stripView: View
     private lateinit var previousButton: StripButton
     private lateinit var nextButton: StripButton
@@ -151,11 +148,6 @@ class WritingActivity : Activity() {
     /** Each page's size as shown, as last laid out: kept so a rotation only reads the pages that turned. */
     private var pageSizes: List<SizePt> = emptyList()
 
-    /**
-     * The view changed while fingers were on the page, and Onyx hasn't been told the new line
-     * width and writing area yet: [PageView.onFingerGestureEnd] tells it. UI thread.
-     */
-    private var penSettingsWaiting = false
     private val handler = Handler(Looper.getMainLooper())
 
     private var jumpWaiting = NO_PAGE
@@ -325,12 +317,6 @@ class WritingActivity : Activity() {
     /** Latched when button 2 is pressed with the pen hovering, where a hover erase begins (UI thread). */
     private var hoverEraseNumbering = 0
 
-    /**
-     * True while [PageView.penHandler] is set, which is only while fast-ink is paused for a
-     * tool. Onyx's thread reads it at pen-down.
-     */
-    @Volatile private var screenHasPen = false
-
     /** Whether the app records the stroke Onyx is following (see where it's set, in onPenDown). */
     @Volatile private var onyxOwnsStroke = true
 
@@ -352,7 +338,6 @@ class WritingActivity : Activity() {
         if (fingerGesture) return@Runnable
         if (toolState.fastInkOn()) {
             pages.penHandler = null
-            screenHasPen = false
         }
         // Onyx writing means fast-ink is on already. Switching it on again when it was never
         // paused (choosing another tool) makes Onyx refresh the whole screen, so not then.
@@ -370,8 +355,28 @@ class WritingActivity : Activity() {
     private var cleanRefreshHeld = false
     private val heldCleanRefresh = Runnable {
         cleanRefreshHeld = false
-        pen.cleanRefresh(pages)
-        handler.postDelayed(resumeFastInk, CLEAN_REFRESH_MS)
+        // Fast-ink's own copy of the strokes can stay on the panel while the page moves under
+        // it, as stretched, skewed ghosts (owner's writing session): this wipes them.
+        PanelRefresh.gentle(pages)
+        resumeFastInkSoon(CLEAN_REFRESH_MS)
+    }
+
+    /** Fast-ink comes back in [afterMs], once the screen has drawn the page as it is now. Only the latest one asked for counts. */
+    private fun resumeFastInkSoon(afterMs: Long = SHOW_PAUSE_MS) {
+        handler.removeCallbacks(resumeFastInk)
+        handler.postDelayed(resumeFastInk, afterMs)
+    }
+
+    /** A menu, pad or question opens over the page: fast-ink would freeze it on the panel, so it's off meanwhile. */
+    private fun windowOpened() {
+        windowsOpen++
+        pausePenAndRedraw()
+    }
+
+    /** It closed. After the usual pause, not at once: the screen must first draw the page without it. */
+    private fun windowClosed() {
+        windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
+        resumeFastInkSoon()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -415,7 +420,7 @@ class WritingActivity : Activity() {
         val side = stripHeight - 2 * gap
         stripSide = side
         val left = StripRow(this, side = side, gap = gap)
-        island = IslandRow(this, side = side, gap = gap / 3)
+        val island = IslandRow(this, side = side, gap = gap / 3)
         val right = StripRow(this, side = side, gap = gap)
         fun button(row: StripRow, glyph: Glyph, description: String, gaps: Int = 1, onClick: () -> Unit) =
             StripButton(this, glyph, description).also {
@@ -474,7 +479,6 @@ class WritingActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
             addView(strip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stripHeight))
-            // One hairline between the strip and the page.
             // The line between the strip and the page, which also shows where the owner is (ProgressRule).
             addView(progressRule, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ProgressRule.HEIGHT_PX))
             findBar = FindBar(this@WritingActivity, side, ::askForFind, { stepFind(-1) }, { stepFind(1) }, { closeFindWhenIdle() })
@@ -541,15 +545,14 @@ class WritingActivity : Activity() {
         }
         pages.onViewportChanged = {
             // A pinch comes here on every finger movement, and the line width and the writing
-            // area are each a call into Onyx's SDK. Fast-ink is paused while fingers are down,
-            // so Onyx only needs them once the fingers lift: both are told then, once.
-            val fingers = pages.fingersDown
-            if (fingers) penSettingsWaiting = true
+            // area are each a call into Onyx's SDK. Fast-ink is paused for the gesture, so Onyx
+            // only needs them once the fingers lift: both are told then, once (onFingerGestureEnd).
+            // A finger that only rests on the page starts no gesture, so it holds nothing back.
             pageMaybeTurned()
             updateIndicator()
-            if (!fingers) updatePenWidth()
+            if (!fingerGesture) updatePenWidth()
             publishPenMapping()
-            if (!fingers && documentShown) pen.setLimit(penLimit())
+            if (!fingerGesture && documentShown) pen.setLimit(penLimit())
         }
         // Read now, before anything stores a page for this file: was it ever opened before?
         val openedBefore = lastPages.has(path)
@@ -575,7 +578,7 @@ class WritingActivity : Activity() {
                 // The rule: whatever Onyx draws, the app records. Onyx draws while fast-ink is
                 // on, whoever is meant to have the pen, so only a stroke that lands with fast-ink
                 // paused and the screen holding the pen is left to the screen, which traces it.
-                onyxOwnsStroke = pen.drawsInk || !screenHasPen
+                onyxOwnsStroke = pen.drawsInk || pages.penHandler == null
                 handler.removeCallbacks(retryShow)
             },
             onStroke = { points -> onPenStroke(points) },
@@ -622,11 +625,8 @@ class WritingActivity : Activity() {
             // off until here anyway, so telling the pen now is in time for the next stroke.
             publishPenMapping()
             // What onViewportChanged left out during the gesture. Still before fast-ink comes back.
-            if (penSettingsWaiting) {
-                penSettingsWaiting = false
-                updatePenWidth()
-                if (documentShown) pen.setLimit(penLimit())
-            }
+            updatePenWidth()
+            if (documentShown) pen.setLimit(penLimit())
             pages.viewport?.let { Log.i(TAG, "fingers up: pen mapping page=${it.page} zoom=${it.zoom}") }
             if (moved) {
                 // Wipe fast-ink's leftover copy of the strokes, then hand the pen back.
@@ -636,7 +636,8 @@ class WritingActivity : Activity() {
                 // CLEAN_REFRESH_MS: as for a show, the screen takes the pen meanwhile, so a
                 // stroke begun then is traced and kept, not lost (resumeFastInk waits for its lift).
                 pages.penHandler = screenPen
-                screenHasPen = true
+                // A page shown mid-gesture left its resume waiting: the refresh below brings its own.
+                handler.removeCallbacks(resumeFastInk)
                 if (pages.sharpPatchComing) {
                     Log.i(TAG, "clean refresh held for the sharp patch")
                     cleanRefreshHeld = true
@@ -801,12 +802,10 @@ class WritingActivity : Activity() {
             if (!toolState.fastInkOn()) {
                 pauseWhenLifted = false
                 pages.penHandler = screenPen
-                screenHasPen = true
             }
         } else {
             // A resume that onPause cancelled can leave the screen holding the pen.
             pages.penHandler = null
-            screenHasPen = false
         }
     }
 
@@ -1028,8 +1027,7 @@ class WritingActivity : Activity() {
         val kind = if (choice.tool == Tool.HIGHLIGHTER) StrokeKind.HIGHLIGHTER else StrokeKind.PEN
         // The zoom the stroke was written at, from the same mapping its points go through.
         val pxPerPt = 1f / screenToPdf.uniformScale()
-        val (_, stroke) = PenPoints.toStroke(kind, pxPerPt, points, { x, y -> page to screenToPdf.map(Pt(x, y)) },
-            widthScale = choice.widthScale, colour = choice.colour) ?: return
+        val stroke = PenPoints.toStroke(kind, pxPerPt, points, screenToPdf, choice.widthScale, choice.colour) ?: return
         val placed = session.addStroke(page, stroke, numberedUnder)
         runOnUiThread {
             // A page was added or removed since the stroke began: [page] is an old number. The
@@ -1202,13 +1200,8 @@ class WritingActivity : Activity() {
             Log.i(TAG, "paste by long-press")
             selectionListener.pasteAt(at)
         }
-        windowsOpen++
-        pausePenAndRedraw()
-        popup.setOnDismissListener {
-            windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-            handler.removeCallbacks(resumeFastInk)
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-        }
+        windowOpened()
+        popup.setOnDismissListener { windowClosed() }
         val origin = IntArray(2).also { pages.getLocationOnScreen(it) }
         // Just above the finger, so the finger doesn't hide it.
         button.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -1362,10 +1355,8 @@ class WritingActivity : Activity() {
             // Fast-ink on before and after (one drawing tool for another): the page has nothing
             // new to show, and redrawing it would make the panel refresh the whole screen.
             if (pen.drawsInk) return
-            handler.removeCallbacks(resumeFastInk)
             pages.invalidate()
-            // Once the screen has drawn the page without the box or rectangle.
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
+            resumeFastInkSoon() // once the screen has drawn the page without the box or rectangle
             return
         }
         handler.removeCallbacks(resumeFastInk)
@@ -1383,7 +1374,6 @@ class WritingActivity : Activity() {
         pen.pause()
         // Only now, with fast-ink paused, does the screen take the pen.
         pages.penHandler = screenPen
-        screenHasPen = true
     }
 
     /**
@@ -1409,10 +1399,7 @@ class WritingActivity : Activity() {
         if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
             if (showPending) retryShowWhenIdle()
             // The stroke may have let go of the tool (a tap outside, a snip, a paste).
-            if (toolState.fastInkOn()) {
-                handler.removeCallbacks(resumeFastInk)
-                handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-            }
+            if (toolState.fastInkOn()) resumeFastInkSoon()
         }
         used
     }
@@ -1434,8 +1421,7 @@ class WritingActivity : Activity() {
         // Not before the document is on screen, not over another window (a style popup, the page menu),
         // and not while fingers are zooming or moving the page.
         if (!documentShown || dialogOpen || pen.isWriting || screenPenDown || fingerGesture || pageChangeUnderWay) return
-        windowsOpen++
-        pausePenAndRedraw()
+        windowOpened()
         val input = EditText(this).apply {
             textSize = 22f
             setSingleLine(true)
@@ -1459,9 +1445,7 @@ class WritingActivity : Activity() {
             else dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         }
         dialog.setOnDismissListener {
-            windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-            handler.removeCallbacks(resumeFastInk)
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
+            windowClosed()
             queryToFind?.let(::startFind)
         }
         input.requestFocus()
@@ -1507,7 +1491,7 @@ class WritingActivity : Activity() {
                         firstHitWaiting = false
                         val firstShow = findFirstShowPending
                         findFirstShowPending = false
-                        showFindHit(search.snapshot(), first, null, firstOnPage = true, firstShow = firstShow)
+                        showFindHit(search.snapshot(), first, null, firstShow = firstShow)
                     }
                 } else if (pages.viewport?.page == number) {
                     pendingOverlayPage = number
@@ -1551,7 +1535,6 @@ class WritingActivity : Activity() {
             findFirstShowPending = true
             // The screen follows any stroke begun before the dialog's fast-ink resume.
             pages.penHandler = screenPen
-            screenHasPen = true
             pages.clearFindHits()
             findBar.show(query, "Searching…", false)
             val deadline = SystemClock.uptimeMillis() + FIRST_ANSWER_WAIT_MS
@@ -1630,9 +1613,7 @@ class WritingActivity : Activity() {
         showFindHit(search.snapshot(), step.hit, step.previousOnSamePage)
     }
 
-    private fun showFindHit(
-        state: FindSnapshot, hit: FindHit, previous: FindHit?, firstOnPage: Boolean = false, firstShow: Boolean = false,
-    ) {
+    private fun showFindHit(state: FindSnapshot, hit: FindHit, previous: FindHit?, firstShow: Boolean = false) {
         if (state.active != hit) return
         forgetJump()
         updateFindBar(state)
@@ -1644,7 +1625,7 @@ class WritingActivity : Activity() {
         } else if (pages.ensureHitVisible(hit.boxes)) {
             showTurnedPage()
         } else {
-            val boxes = if (firstOnPage || previous == null) state.hitsOn(hit.page).flatMap { it.boxes }
+            val boxes = if (previous == null) state.hitsOn(hit.page).flatMap { it.boxes }
                 else previous.boxes + hit.boxes
             refreshFind(pages.hitScreenRect(boxes))
         }
@@ -1665,7 +1646,6 @@ class WritingActivity : Activity() {
         if (pages.hasUndrawnStrokes) return showWithoutFastInk(resumeInk = !cleanRefreshHeld)
         pen.pause()
         pages.penHandler = screenPen
-        screenHasPen = true
         if (dirty != null) PanelRefresh.area(pages, dirty)
         PanelRefresh.line(findBar)
         handler.removeCallbacks(resumeFastInk)
@@ -1689,19 +1669,11 @@ class WritingActivity : Activity() {
     private fun askForPage() {
         if (pageChangeUnderWay) return
         val v = pages.viewport ?: return
-        // Fast-ink would freeze the pad on screen, so it's off while the pad is open.
-        windowsOpen++
-        pausePenAndRedraw()
-        showPagePad(
-            this, current = v.page, pageCount = pageCount,
-            onDismiss = {
-                windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-                // After the usual pause, not at once: the screen must first draw the page without
-                // the pad, or fast-ink would freeze bits of it (or the old page) on the panel.
-                handler.removeCallbacks(resumeFastInk)
-                handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-            },
-        ) { page ->
+        // Fast-ink would freeze the pad on screen, so it's off while the pad is open. It comes
+        // back after the usual pause, not at once, or it would freeze bits of the pad (or the
+        // old page) on the panel.
+        windowOpened()
+        showPagePad(this, current = v.page, pageCount = pageCount, onDismiss = { windowClosed() }) { page ->
             Log.i(TAG, "go to page ${page + 1}")
             pages.goTo(page)
             showWithoutFastInk()
@@ -1755,14 +1727,8 @@ class WritingActivity : Activity() {
                 true
             }
         menu.menu.setGroupDividerEnabled(true)
-        windowsOpen++
-        pausePenAndRedraw()
-        menu.setOnDismissListener {
-            windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-            // After the usual pause, as for "Go to page".
-            handler.removeCallbacks(resumeFastInk)
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-        }
+        windowOpened()
+        menu.setOnDismissListener { windowClosed() }
         menu.show()
     }
 
@@ -1813,14 +1779,8 @@ class WritingActivity : Activity() {
             .setPositiveButton("Rotate all") { _, _ -> rotate(all = true) }
             .setNegativeButton("Leave them", null)
             .create()
-        // As for the other questions: fast-ink would freeze it on screen.
-        windowsOpen++
-        pausePenAndRedraw()
-        dialog.setOnDismissListener {
-            windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-            handler.removeCallbacks(resumeFastInk)
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-        }
+        windowOpened()
+        dialog.setOnDismissListener { windowClosed() }
         dialog.show()
     }
 
@@ -1849,10 +1809,9 @@ class WritingActivity : Activity() {
     /** ⋯ "Add a dotted page after this one", and + on the last page. */
     private fun addPageAfterShown() {
         val page = pages.viewport?.page ?: return
-        changePages("add a page after page ${page + 1}") {
-            toast("Adding a page…", Toast.LENGTH_SHORT) // the save can take a moment on a big file, with the pen held
-            session.addPageAfter(page)
-        }
+        if (!holdForPageChange("add a page after page ${page + 1}")) return
+        toast("Adding a page…", Toast.LENGTH_SHORT) // the save can take a moment on a big file, with the pen held
+        session.addPageAfter(page)
     }
 
     /**
@@ -1891,8 +1850,7 @@ class WritingActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .create()
-        windowsOpen++
-        pausePenAndRedraw()
+        windowOpened()
         dialog.setOnDismissListener {
             windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
             if (!removing) {
@@ -1907,11 +1865,6 @@ class WritingActivity : Activity() {
     private fun startRemoving(page: Int) {
         toast("Removing the page…", Toast.LENGTH_SHORT)
         session.removeAddedPage(page)
-    }
-
-    /** Asks the session for a page change ([request]) with the pen held for it ([holdForPageChange]). */
-    private fun changePages(what: String, request: () -> Unit) {
-        if (holdForPageChange(what)) request()
     }
 
     /**
@@ -2003,11 +1956,9 @@ class WritingActivity : Activity() {
         if (!pageChangeUnderWay) return
         Log.i(TAG, "page change let go: the pen comes back")
         pageChangeUnderWay = false
-        handler.removeCallbacks(resumeFastInk)
-        handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
+        resumeFastInkSoon()
     }
 
-    /** UI thread: changes have reached the PDF on [changed] pages. */
     /**
      * Which pages have writing, for the progress line's ticks: one pass over the document on
      * the worker, which decodes nothing (PdfPages.hasOwnItems). After opening.
@@ -2039,6 +1990,7 @@ class WritingActivity : Activity() {
         }
     }
 
+    /** UI thread: changes have reached the PDF on [changed] pages. */
     private fun pagesChanged(changed: Set<Int>) {
         // Not after a plain pen stroke (write() gave its page a tick already): this comes after
         // every stroke, and asking the worker each time would be work for nothing.
@@ -2075,7 +2027,6 @@ class WritingActivity : Activity() {
         pausePenAndRedraw()
         // As in showWithoutFastInk: the screen takes the pen for the pause, so a stroke begun in it is kept.
         pages.penHandler = screenPen
-        screenHasPen = true
         handler.removeCallbacks(resumeFastInk)
         handler.removeCallbacks(heldCleanRefresh)
         cleanRefreshHeld = true
@@ -2118,13 +2069,12 @@ class WritingActivity : Activity() {
         // As pausePenAndRedraw, with the panel update chosen for a new look of the page.
         pen.pause()
         showProgressIfSafe() // a tick held back while fast-ink was on
-        pen.showPage(pages)
+        PanelRefresh.gentle(pages)
         // While fast-ink is paused Onyx doesn't follow the pen. With the pen or highlighter
         // chosen nothing else did either, so a stroke begun in this short pause (erase a word,
         // carry straight on writing) was lost or cut. The screen takes the pen for the pause:
         // it traces such a stroke and records it as ink, and resumeFastInk waits for its lift.
         pages.penHandler = screenPen
-        screenHasPen = true
         handler.removeCallbacks(resumeFastInk)
         if (resumeInk) handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
     }
@@ -2169,14 +2119,9 @@ class WritingActivity : Activity() {
         }
         if (pen.isWriting || screenPenDown || dialogOpen || pageChangeUnderWay) return
         val kind = if (tool == Tool.PEN) StrokeKind.PEN else StrokeKind.HIGHLIGHTER
-        windowsOpen++
-        pausePenAndRedraw()
+        windowOpened()
         showStylePopup(this, toolButtons.getValue(tool), kind, toolState.sizeFor(kind), toolState.colourFor(kind),
-            onDismiss = {
-                windowsOpen--
-                handler.removeCallbacks(resumeFastInk)
-                handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-            },
+            onDismiss = { windowClosed() },
         ) { size, colour ->
             if (tool == Tool.PEN) {
                 toolState.penSize = size
@@ -2392,7 +2337,6 @@ class WritingActivity : Activity() {
         val last = v.page == pageCount - 1
         nextButton.glyph = if (last) Glyph.ADD_PAGE else Glyph.NEXT
         nextButton.contentDescription = if (last) ADD_DESCRIPTION else NEXT_DESCRIPTION
-        nextButton.isEnabled = true
         fitButton.isEnabled = v.zoom > 1.05f
     }
 
@@ -2522,14 +2466,8 @@ class WritingActivity : Activity() {
             .setMessage(why)
             .setPositiveButton("OK", null)
             .create()
-        // As for "Go to page": fast-ink would freeze the message on screen.
-        windowsOpen++
-        pausePenAndRedraw()
-        dialog.setOnDismissListener {
-            windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-            handler.removeCallbacks(resumeFastInk)
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-        }
+        windowOpened()
+        dialog.setOnDismissListener { windowClosed() }
         dialog.show()
     }
 
@@ -2542,15 +2480,9 @@ class WritingActivity : Activity() {
             .setNegativeButton("Save my writing to a copy") { _, _ -> session.saveRepairedToCopy() }
             .setCancelable(false)
             .create()
-        // As for "Go to page": fast-ink would freeze the question on screen, and pen taps on its
-        // buttons would mark the page underneath.
-        windowsOpen++
-        pausePenAndRedraw()
-        dialog.setOnDismissListener {
-            windowsOpen = (windowsOpen - 1).coerceAtLeast(0)
-            handler.removeCallbacks(resumeFastInk)
-            handler.postDelayed(resumeFastInk, SHOW_PAUSE_MS)
-        }
+        // Fast-ink off as for any window: pen taps on its buttons would also mark the page underneath.
+        windowOpened()
+        dialog.setOnDismissListener { windowClosed() }
         dialog.show()
     }
 
@@ -2580,7 +2512,6 @@ class WritingActivity : Activity() {
         private const val NEXT_DESCRIPTION = "Next page. Hold for the last page."
         private const val ADD_DESCRIPTION = "Add a dotted page after this one"
 
-        /** After Copy or a snip, which otherwise only show as the Paste button appearing (owner, 2026-11-10). */
         /** The ⋯ menu's groups: what changes the PDF, then what changes only the screen. */
         private const val ROTATE_GROUP = 1
         private const val LOOK_GROUP = 2
@@ -2605,15 +2536,12 @@ class WritingActivity : Activity() {
         /** How wide a page is drawn to find its printed area (Trim margins): small, so it's quick. */
         private const val MEASURE_WIDTH_PX = 200
 
-        /** Snips (plan decision 9): 2 pixels per point, at most 2000 pixels on the long side. */
         /** How wide the Continue row's picture of the page is made: as wide as a thumbnail. */
         private const val CONTINUE_WIDTH_PX = 300
 
+        /** Snips (plan decision 9): 2 pixels per point, at most 2000 pixels on the long side. */
         const val SNIP_PX_PER_PT = 2f
         const val SNIP_MAX_PX = 2000f
-
-        /** The hairline under the strip. */
-        private val RULE = Color.rgb(200, 200, 200)
 
         /** The refresh after a zoom (REGAL) takes about this long; the pen comes back after it. The owner found the wait fine (2026-11-10). */
         const val CLEAN_REFRESH_MS = 450L

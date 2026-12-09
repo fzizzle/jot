@@ -57,31 +57,14 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
      * Maps PDF user space (where strokes are stored) to display points: the page as shown,
      * rotation applied, origin at the top-left corner, y pointing down.
      */
-    fun pdfToDisplay(page: Int): Affine {
-        val p = doc.loadPage(page) as PDFPage
-        try {
-            val m = p.transform
-            return Affine(m.a, m.b, m.c, m.d, m.e, m.f)
-        } finally {
-            p.destroy()
-        }
-    }
+    fun pdfToDisplay(page: Int): Affine = layout(page).second
 
     /** Page size in points as shown, with its rotation applied. */
-    fun displaySize(page: Int): SizeF {
-        val p = doc.loadPage(page)
-        try {
-            val b = p.bounds
-            return SizeF(b.x1 - b.x0, b.y1 - b.y0)
-        } finally {
-            p.destroy()
-        }
-    }
+    fun displaySize(page: Int): SizeF = layout(page).first
 
     /**
-     * A page's size as shown and its PDF-to-display transform, the same as [displaySize] and
-     * [pdfToDisplay] give, from loading the page once instead of twice. Laying out a long
-     * document asks for both for every page.
+     * A page's size as shown and its PDF-to-display transform, from loading the page once.
+     * Laying out a long document asks for both for every page.
      */
     fun layout(page: Int): Pair<SizeF, Affine> {
         val p = doc.loadPage(page) as PDFPage

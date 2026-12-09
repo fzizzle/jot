@@ -11,9 +11,6 @@ object SearchPreview {
     /** How many rows tall the box is; more matches scroll. */
     const val VISIBLE_ROWS = 5
 
-    /** The most matches the box holds: as many as Search shows. */
-    const val LIMIT = NameMatch.SEARCH_LIMIT
-
     /** The pause after the last key before the preview is asked for. */
     const val PAUSE_MS = 300L
 
@@ -23,9 +20,8 @@ object SearchPreview {
     /** True when [query] has enough letters to preview (accents and spaces don't count). */
     fun wanted(query: String): Boolean = NameMatch.words(query).sumOf { it.length } >= MIN_LETTERS
 
-    /** The line under the box: "Nothing found.", past [LIMIT] how many there are in all, or nothing. */
-    fun line(wanted: Boolean, shown: Int, total: Int): String = when {
-        !wanted -> ""
+    /** The line under the box: "Nothing found.", past [NameMatch.SEARCH_LIMIT] how many there are in all, or nothing. */
+    fun line(shown: Int, total: Int): String = when {
         total == 0 -> "Nothing found."
         total > shown -> "Showing ${grouped(shown)} of ${grouped(total)}. Type more to narrow it."
         else -> ""

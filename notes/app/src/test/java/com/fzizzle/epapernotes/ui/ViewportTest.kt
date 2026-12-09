@@ -53,7 +53,7 @@ class ViewportTest {
 
     @Test fun landscapePageIsCentredVertically() {
         val v = viewport()
-        v.next()
+        v.turn(forward = true, keepZoom = false)
         val (tl, br) = corners(v, landscape)
         assertEquals(0f, tl.x, 0.5f)
         assertEquals(1860f, br.x, 0.5f)
@@ -62,17 +62,17 @@ class ViewportTest {
 
     @Test fun nextAndPreviousStayInRange() {
         val v = viewport()
-        assertFalse(v.previous())
-        assertTrue(v.next())
-        assertTrue(v.next())
-        assertFalse(v.next())
+        assertFalse(v.turn(forward = false, keepZoom = false))
+        assertTrue(v.turn(forward = true, keepZoom = false))
+        assertTrue(v.turn(forward = true, keepZoom = false))
+        assertFalse(v.turn(forward = true, keepZoom = false))
         assertEquals(2, v.page)
     }
 
     @Test fun turningThePageResetsZoom() {
         val v = viewport()
         v.zoomAround(3f, 900f, 900f)
-        v.next()
+        v.turn(forward = true, keepZoom = false)
         assertEquals(1f, v.zoom, 1e-4f)
     }
 
@@ -249,7 +249,7 @@ class ViewportTest {
         assertEquals(2f, v.fittedPxPerPt(1), 1e-4f)
         v.zoomAround(2f, 600f, 900f)
         assertEquals(3f, v.fittedPxPerPt(0), 1e-4f) // not the zoom
-        v.next()
+        v.turn(forward = true, keepZoom = false)
         assertEquals(2f, v.pxPerPt(), 1e-4f)
         assertEquals(0f, v.screenToPage(0f, 100f).x, 0.5f) // the whole page, as without a box
     }
@@ -265,8 +265,8 @@ class ViewportTest {
         }
         assertEquals(plain.pageToScreen(), whole.pageToScreen())
         assertEquals(plain.panBy(0f, 1e5f), whole.panBy(0f, 1e5f), 0.01f)
-        plain.next()
-        whole.next()
+        plain.turn(forward = true, keepZoom = false)
+        whole.turn(forward = true, keepZoom = false)
         assertEquals(plain.pageToScreen(), whole.pageToScreen())
     }
 
@@ -276,7 +276,7 @@ class ViewportTest {
         // transform PdfFile.pdfToDisplay gives for it (checked on the tablet in Task 2).
         val pdfToDisplay = Affine(a = 0f, b = 1f, c = 1f, d = 0f, e = -100f, f = -100f)
         val v = viewport()
-        v.next()
+        v.turn(forward = true, keepZoom = false)
         v.zoomAround(2f, 900f, 1200f)
         v.panBy(150f, -80f)
 

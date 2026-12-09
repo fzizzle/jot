@@ -16,7 +16,6 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.widget.AbsListView
 import android.widget.FrameLayout
@@ -160,8 +159,6 @@ class LibraryActivity : Activity() {
     private val watch = FolderWatch { if (started) list() }
     /** Only the newest listing is shown. */
     private var listed = 0
-    /** Since onResume, for the "library shown" log; 0 once logged. */
-    private var resumedAt = 0L
     /** A double tap (easy on e-ink) must not open a file twice, or tap into the next folder. */
     private var lastTapAt = 0L
     private var opening = false
@@ -211,10 +208,10 @@ class LibraryActivity : Activity() {
 
     /** "Start in the last document": at a fresh start, opens it, unless the last try at that never finished. */
     private fun startWhereTheSettingSays() {
-        val fresh = freshStart
+        if (!freshStart) return // every later resume: nothing to decide, so no settings or card read
         freshStart = false
         val last = prefs.lastOpened
-        when (LaunchOpen.decide(fresh, prefs.openLastAtLaunch, last?.isFile == true, prefs.launchOpenUnfinished)) {
+        when (LaunchOpen.decide(freshStart = true, prefs.openLastAtLaunch, last?.isFile == true, prefs.launchOpenUnfinished)) {
             LaunchOpen.Start.LIBRARY -> Unit
             LaunchOpen.Start.LAST_DOCUMENT -> {
                 prefs.launchOpenUnfinished = true // cleared by the writing screen once the document shows
@@ -241,8 +238,6 @@ class LibraryActivity : Activity() {
         super.onResume()
         val backFromDocument = opening
         opening = false
-        resumedAt = SystemClock.uptimeMillis()
-        logFrameDrawn(resumedAt)
         if (!Environment.isExternalStorageManager()) {
             showingLibrary = false
             return setContentViewInsideBars(fileAccessPrompt(this))
@@ -500,8 +495,6 @@ class LibraryActivity : Activity() {
         // re-list): leaving the search clears [search] first, then lists.
         if (search != null) return then()
         val wanted = folder ?: root
-        // A visit (another folder, or back from a document), not a re-read after a change on disk: timed for the log.
-        if (wanted != shownFolder || cameBackFrom != null) startVisit()
         // Where the screen will be in the folder, so the thumbnails read ahead are the ones it shows.
         val firstShown = if (wanted != shownFolder) 0 else if (resultsOnScreen != null) folderScroll else grid.firstVisiblePosition
         val loader = thumbnails
@@ -623,7 +616,6 @@ class LibraryActivity : Activity() {
         }
         continueRow.visibility = if (resume != null) View.VISIBLE else View.GONE
         // A document just left may only have moved to another page: the file is the same, its bar isn't.
-        if (visitStartedAt != 0L) visitGoes++ // this listing draws the grid
         val changed = redrawTiles || fromResults || entries != adapter.entries || adapter.thumbnails != (thumbnails != null) || progress != this.progress || coloursChanged
         this.progress = progress
         this.pageTexts = pageTexts
@@ -648,9 +640,6 @@ class LibraryActivity : Activity() {
         showEmptyNote(emptyText, rootMissing, entries.isEmpty())
         tilesOnScreenChanged()
         startDrawingAhead()
-        logShown(waitForDraw = changed)
-        // The grid lays its tiles out on the next frame: look then.
-        grid.post { logFolderReadyIfSo() }
     }
 
     /** Where the grid is empty because the library folder isn't there: what it says, tapped for Settings. */
@@ -762,7 +751,6 @@ class LibraryActivity : Activity() {
                 markCameBackFrom(cameBackFrom)
             }
         }
-        logShown(waitForDraw = redraw)
     }
 
     /** Leaves the search: nothing more of it is shown. The screen goes back to the folder with the next listing. */
@@ -776,28 +764,6 @@ class LibraryActivity : Activity() {
         // Unmarked without a redraw of its own: the folder's listing redraws every row.
         if (resultsOnScreen != null) adapter.markedFile = null
         list()
-    }
-
-    /** "library shown": from onResume to the grid on screen (Task 6 times leaving a document by it). */
-    private fun logShown(waitForDraw: Boolean) {
-        val since = resumedAt.takeIf { it != 0L } ?: return
-        resumedAt = 0L
-        val log = { Log.i(TAG, "library shown ms=${SystemClock.uptimeMillis() - since}"); Unit }
-        if (!waitForDraw) return log()
-        grid.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                grid.viewTreeObserver.removeOnPreDrawListener(this)
-                log()
-                return true
-            }
-        })
-    }
-
-    /** "library frame": from onResume to the first frame handed to the screen (Task 6, with "library shown"). */
-    private fun logFrameDrawn(since: Long) {
-        window.decorView.viewTreeObserver.registerFrameCommitCallback {
-            Log.i(TAG, "library frame ms=${SystemClock.uptimeMillis() - since}")
-        }
     }
 
     private fun goTo(target: File) {
@@ -884,12 +850,8 @@ class LibraryActivity : Activity() {
         Log.i(TAG, "thumbnails shown n=$onTiles of ${pendingThumbnails.size}")
         // Only when a tile on screen changed: a picture that came for a folder since left (or
         // for a tile scrolled away) is kept in memory, and costs no refresh of the panel.
-        if (onTiles > 0) {
-            PanelRefresh.gentle(grid)
-            if (visitStartedAt != 0L) visitGoes++
-        }
+        if (onTiles > 0) PanelRefresh.gentle(grid)
         pendingThumbnails.clear()
-        logFolderReadyIfSo()
     }
 
     /** The loader and library folder the drawing ahead was last started for: once each. */
@@ -908,33 +870,6 @@ class LibraryActivity : Activity() {
         if (aheadFor == loader to root) return
         aheadFor = loader to root
         loader.drawAhead(LibraryWalk.pdfsUnder(root))
-    }
-
-    // A folder visit, for the "folder ready" log line: when it was asked for, how many times
-    // the grid has been drawn with pictures since, and the loader's draw count then.
-    private var visitStartedAt = 0L
-    private var visitGoes = 0
-    private var visitDrawsAtStart = 0
-
-    private fun startVisit() {
-        visitStartedAt = SystemClock.uptimeMillis()
-        visitGoes = 0
-        visitDrawsAtStart = thumbnails?.draws ?: 0
-    }
-
-    /**
-     * Once every PDF tile on screen has its picture (or can't have one), logs how long the
-     * visit took, how many times the grid was drawn on the way, and how many thumbnails had to
-     * be drawn from their PDFs rather than read from the cache. Once per visit.
-     */
-    private fun logFolderReadyIfSo() {
-        if (visitStartedAt == 0L) return
-        val loader = thumbnails
-        val pdfs = onScreen().filterIsInstance<PdfEntry>()
-        if (loader != null && pdfs.any { loader.bitmapFor(it) == null && !loader.failedFor(it) }) return
-        val drawn = (loader?.draws ?: 0) - visitDrawsAtStart
-        Log.i(TAG, "folder ready ms=${SystemClock.uptimeMillis() - visitStartedAt} goes=$visitGoes drawn=$drawn cached=${(pdfs.size - drawn).coerceAtLeast(0)}")
-        visitStartedAt = 0L
     }
 
     private fun thumbnailReady(pdf: PdfEntry, bitmap: Bitmap?) {

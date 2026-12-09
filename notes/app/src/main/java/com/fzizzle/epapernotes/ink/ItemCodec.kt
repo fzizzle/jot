@@ -25,16 +25,14 @@ object ItemCodec {
     fun encode(item: Item, pictureName: (ByteArray) -> String? = { null }): String {
         // An odd id (a space, a `|`) would split the line wrongly when it's read back.
         require(ItemIds.isPlain(item.id)) { "item id must be lower-case letters and digits: '${item.id}'" }
-        return encodeChecked(item, pictureName)
-    }
-
-    private fun encodeChecked(item: Item, pictureName: (ByteArray) -> String?): String = when (item) {
-        is InkItem -> "ink ${item.id} ${StrokeCodec.encode(item.stroke)}"
-        is ImageItem -> {
-            val b = item.box
-            val box = String.format(Locale.ROOT, "%.2f,%.2f,%.2f,%.2f", b.x0, b.y0, b.x1, b.y1)
-            val picture = pictureName(item.png)?.let { NAMED + it } ?: Base64.getEncoder().encodeToString(item.png)
-            "img ${item.id} $box ${item.quarterTurns} $picture"
+        return when (item) {
+            is InkItem -> "ink ${item.id} ${StrokeCodec.encode(item.stroke)}"
+            is ImageItem -> {
+                val b = item.box
+                val box = String.format(Locale.ROOT, "%.2f,%.2f,%.2f,%.2f", b.x0, b.y0, b.x1, b.y1)
+                val picture = pictureName(item.png)?.let { NAMED + it } ?: Base64.getEncoder().encodeToString(item.png)
+                "img ${item.id} $box ${item.quarterTurns} $picture"
+            }
         }
     }
 

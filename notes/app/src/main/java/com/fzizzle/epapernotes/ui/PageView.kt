@@ -61,9 +61,10 @@ class PageView(context: Context) : View(context) {
 
     /**
      * While set, pen events go here instead of being ignored. Set only while fast-ink is off
-     * for a tool (ToolState.fastInkOn is false): with fast-ink on, Onyx has the pen.
+     * for a tool (ToolState.fastInkOn is false): with fast-ink on, Onyx has the pen. Set on the
+     * UI thread; Onyx's thread reads whether it's set at pen-down.
      */
-    var penHandler: ((MotionEvent) -> Boolean)? = null
+    @Volatile var penHandler: ((MotionEvent) -> Boolean)? = null
 
     /**
      * Asked when a finger lands. False means fingers are ignored for now: that whole gesture,
@@ -303,16 +304,7 @@ class PageView(context: Context) : View(context) {
     private fun takeWaitingFit() {
         if (!fitWaiting) return
         fitWaiting = false
-        val old = viewport ?: return
-        val fresh = Viewport(sizes, width, height, fit).also { it.goTo(old.page) }
-        if (old.zoom > 1.05f) {
-            // What was in the middle of the view goes back to the middle, at the same zoom.
-            val middle = old.screenToPage(width / 2f, height / 2f)
-            val at = fresh.pageToScreen().map(Pt(middle.x, middle.y))
-            fresh.zoomAround(old.zoom, at.x, at.y)
-            fresh.panBy(at.x - width / 2f, at.y - height / 2f)
-        }
-        viewport = fresh
+        viewport = (viewport ?: return).resized(width, height, fit)
     }
 
     /**
@@ -430,7 +422,9 @@ class PageView(context: Context) : View(context) {
         inFlight.keys.filter { it.first == page }.forEach {
             inFlight.remove(it)
             quietRenders.remove(it)
-            // A jump waiting on it (readyFor) is still told when it comes: pageRendered, renderFailed.
+            // A jump that waited on it has been forgotten by now (the page was left), or the
+            // layout that follows forgets the wait: either way it waits out its own time.
+            awaitedRenders.remove(it)
             dropped += it
         }
     }
@@ -585,11 +579,7 @@ class PageView(context: Context) : View(context) {
 
     /** Rendering failed (a damaged page, say). Forget it, so it's asked for again next time. UI thread. */
     fun renderFailed(page: Int, widthPx: Int) {
-        if (dropped.remove(page to widthPx)) {
-            // As in pageRendered: a jump that waited on a dropped picture is still told.
-            answerDroppedWait(page, widthPx)
-            return
-        }
+        if (dropped.remove(page to widthPx)) return
         inFlight.remove(page to widthPx)
         quietRenders.remove(page to widthPx)
         val awaited = awaitedRenders.remove(page to widthPx)
@@ -634,24 +624,12 @@ class PageView(context: Context) : View(context) {
         onViewportChanged()
     }
 
-    /**
-     * A dropped picture came, or failed: a jump waiting on it ([readyFor]) is told. Not while the
-     * same picture has been asked for again since: then the wait is for that one, which answers
-     * when it comes.
-     */
-    private fun answerDroppedWait(page: Int, widthPx: Int) {
-        val key = page to widthPx
-        if (!inFlight.containsKey(key) && awaitedRenders.remove(key)) onPictureReady(page)
-    }
-
     /** A rendering arrived from the worker. UI thread. */
     fun pageRendered(page: Int, widthPx: Int, bitmap: Bitmap) {
         if (released) return bitmap.recycle()
         if (dropped.remove(page to widthPx)) {
             // Asked for before the page was left or rotated: never shown, so its memory goes back at once.
             bitmap.recycle()
-            // A jump that waited on it is told all the same, and goes on without the picture.
-            answerDroppedWait(page, widthPx)
             return
         }
         val awaited = awaitedRenders.remove(page to widthPx)
@@ -965,7 +943,6 @@ class PageView(context: Context) : View(context) {
      */
     internal fun drawStroke(canvas: Canvas, stroke: Stroke, pdfToScreen: Affine, pxPerPt: Float) {
         val points = stroke.points
-        if (points.isEmpty()) return
         val t = pdfToScreen
         val style = StrokeStyle.of(stroke.kind)
         val rgb = stroke.rgb()
@@ -1050,13 +1027,8 @@ class PageView(context: Context) : View(context) {
         }
     })
 
-    // Diagnostics for the owner's "have to wait 2 seconds to zoom after a stroke": when does the
-    // pen leave the screen's range, and how late do finger touches arrive?
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event)) penSeenAt = event.eventTime
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER || event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
-            android.util.Log.i("Notes", "pen ${MotionEvent.actionToString(event.actionMasked)} tool=${event.getToolType(0)} button=${penButtonOf(event)}")
-        }
         // Not on exit: the pen leaves hover just as it lands, and a missing button there must
         // not turn a grey lasso line back into ink.
         if (isPen(event) && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) onStylusHover(penButtonOf(event))
@@ -1082,10 +1054,6 @@ class PageView(context: Context) : View(context) {
         if (m == MotionEvent.ACTION_DOWN && isPen(event)) {
             hoverErase.cancel() // a real touch: Onyx's eraser or the screen has this one
             onStylusDown(penButtonOf(event))
-        }
-        if (m == MotionEvent.ACTION_DOWN || m == MotionEvent.ACTION_POINTER_DOWN) {
-            val lag = android.os.SystemClock.uptimeMillis() - event.eventTime
-            android.util.Log.i("Notes", "touch ${MotionEvent.actionToString(m)} tool=${event.getToolType(event.actionIndex)} pointers=${event.pointerCount} deliveredLateMs=$lag")
         }
         return super.dispatchTouchEvent(event)
     }

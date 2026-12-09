@@ -33,8 +33,6 @@ data class Stroke(val kind: StrokeKind, val points: List<StrokePoint>, val width
         return floatArrayOf((c shr 16) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f)
     }
 
-    fun argb(): Int = 0xff000000.toInt() or (colour ?: StrokePresets.defaultColour(kind))
-
     /** The stroke's width in points at [pressure]. */
     fun widthAt(pressure: Float): Float = StrokeStyle.of(kind).widthAt(pressure, widthScale, minWidth)
 }

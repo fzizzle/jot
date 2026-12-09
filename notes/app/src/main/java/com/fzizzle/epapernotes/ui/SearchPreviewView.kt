@@ -25,7 +25,7 @@ import java.io.File
 
 /**
  * The matches under the search box ([SearchPreview]): a box [SearchPreview.VISIBLE_ROWS] rows
- * tall, as the library's list rows, that scrolls through up to [SearchPreview.LIMIT] of them,
+ * tall, as the library's list rows, that scrolls through up to [NameMatch.SEARCH_LIMIT] of them,
  * and a line under it. Asked for [SearchPreview.PAUSE_MS] after the last key, not at every key.
  * Its height is fixed from the start, so the dialog never changes size, and a new answer is one
  * small update of this area alone.
@@ -120,7 +120,7 @@ internal class SearchPreviewView(
         ask(query) { answer ->
             if (ask != asked || !isAttachedToWindow) return@ask
             val hits = answer.matches.hits
-            val text = if (answer.rootMissing) "The library folder isn't there." else SearchPreview.line(true, hits.size, answer.matches.total)
+            val text = if (answer.rootMissing) "The library folder isn't there." else SearchPreview.line(hits.size, answer.matches.total)
             show(query, hits, text)
         }
     }
