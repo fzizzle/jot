@@ -39,12 +39,25 @@ class HoverEraseTest {
     @Test fun aRealTouchDropsTheTrail() {
         // If the pen does report a touch after all, Onyx's own eraser has it: no second erase.
         erase.sample(buttonHeld = true, pressure = 0.1f, x = 1f, y = 0f)
-        erase.cancel()
+        assertEquals(listOf(1f), erase.cancel()!!.xs()) // handed back only so its drawing can be wiped
         assertNull(erase.ended())
+        assertNull(erase.cancel())
     }
 
     @Test fun noiseIsNotAPress() {
         assertNull(erase.sample(buttonHeld = true, pressure = 0.005f, x = 1f, y = 0f))
         assertNull(erase.ended())
+    }
+
+    /** What the live trail is drawn from: every point as it comes, and where each trail begins. */
+    @Test fun eachPointIsTold() {
+        val told = mutableListOf<Pair<Float, Boolean>>()
+        val erase = HoverErase { x, _, first -> told += x to first }
+        erase.sample(buttonHeld = true, pressure = 0f, x = 0f, y = 0f)
+        erase.sample(buttonHeld = true, pressure = 0.1f, x = 1f, y = 0f)
+        erase.sample(buttonHeld = true, pressure = 0.1f, x = 2f, y = 0f)
+        erase.sample(buttonHeld = true, pressure = 0f, x = 3f, y = 0f)
+        erase.sample(buttonHeld = true, pressure = 0.1f, x = 4f, y = 0f)
+        assertEquals(listOf(1f to true, 2f to false, 4f to true), told)
     }
 }

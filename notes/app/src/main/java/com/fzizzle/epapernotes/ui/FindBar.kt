@@ -11,7 +11,7 @@ import android.widget.TextView
 import com.fzizzle.epapernotes.ui.StripButton.Glyph
 
 class FindBar(
-    context: Context, side: Int, onQueryTap: () -> Unit,
+    context: Context, side: Int, touches: PenContactGuard, onQueryTap: () -> Unit,
     onPrevious: () -> Unit, onNext: () -> Unit, onClose: () -> Unit,
 ) : LinearLayout(context) {
     private val query = TextView(context)
@@ -29,7 +29,7 @@ class FindBar(
         query.isSingleLine = true
         query.ellipsize = TextUtils.TruncateAt.END
         query.gravity = Gravity.CENTER_VERTICAL
-        query.setOnClickListener { onQueryTap() }
+        touches.listen(query) { onQueryTap() }
         addView(query, LayoutParams(0, side, 1f))
         count.setTextColor(LibraryLook.GRAPHITE)
         count.fontFeatureSettings = "tnum"
@@ -37,7 +37,7 @@ class FindBar(
         val close = StripButton(context, Glyph.CLOSE, "Close find")
         for ((button, action) in listOf(previous to onPrevious, next to onNext, close to onClose)) {
             button.showsPress = false
-            button.setOnClickListener { action() }
+            touches.listen(button) { action() }
             addView(button, LayoutParams(side, side))
         }
     }

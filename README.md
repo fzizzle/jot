@@ -46,16 +46,16 @@ I wanted a note-taking app that was fast and focused. I also needed it to work w
 - **Find in document:** a magnifier in the writing screen’s strip finds words and phrases in the open PDF. Use ‹ and › to move between matches. Scanned pages need a text layer to be searchable.
 - **Pen** writes pressure-sensitive strokes in black, blue, red or green.
 - **Highlighter** marks text in translucent yellow, green, blue or pink. Tap either selected tool again to choose its colour or size (Fine, Medium or Bold). Jot remembers each tool’s choices.
-- **Eraser:** removes a whole stroke.
-- **Lasso:** move, resize, copy, paste and delete handwriting.
+- **Eraser** removes whole strokes and pasted snips. A temporary trail shows where you erase.
+- **Lasso** lets you move, resize, copy, paste and delete handwriting. Write outside the selection to keep going, or tap outside to dismiss it without leaving a dot.
 - **Snip:** copy part of a page as a picture and paste it on another page.
 - **Undo and redo.**
 - **Pen buttons:** hold button 1 to lasso, button 2 to erase.
 - **Rotate pages:** one or all, saved in the PDF.
 - **Pages:** one at a time. Turn with the ‹ › buttons or the volume buttons. Two fingers zoom, one finger moves a zoomed page. Palms are ignored.
 - **Readability:** sharp zoomed text, a contrast setting, trimmed margins, dark text as pure black.
-- **One toolbar strip,** nothing else on screen.
-- **Autosave** and crash-safe saving.
+- **Toolbar** taps and holds are ignored while the pen is down. You can change tools as soon as you lift it.
+- **Autosave** and crash recovery. Jot writes a recovery journal in the background so the pen can keep moving. An abrupt shutdown can lose the newest strokes if their journal write is still pending. Jot excludes private recovery data and preferences from Android backup and device transfer. Keep a separate backup of your PDFs.
 - **Sync-safe:** if a file changes on disk while you're writing in it, both versions are kept. Your writing goes on in a copy named `<name> (my edits DATE).pdf`.
 
 Handwriting is saved as standard PDF annotations, so any PDF viewer shows it. The original page is never changed.

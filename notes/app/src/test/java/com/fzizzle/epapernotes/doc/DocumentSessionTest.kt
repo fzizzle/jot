@@ -7,14 +7,23 @@ import com.fzizzle.epapernotes.ink.InkItem
 import com.fzizzle.epapernotes.ink.Item
 import com.fzizzle.epapernotes.ink.Stroke
 import com.fzizzle.epapernotes.ink.StrokeKind
+import com.fzizzle.epapernotes.ink.StrokeOutline
 import com.fzizzle.epapernotes.ink.StrokePoint
 import com.fzizzle.epapernotes.storage.CopyNames
 import com.fzizzle.epapernotes.storage.FileIdentity
+import com.fzizzle.epapernotes.storage.SafeSave
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
@@ -48,17 +57,44 @@ class DocumentSessionTest {
         journals = tmp.newFolder("journals")
     }
 
-    private fun session() = DocumentSession(
+    /** The session [session] made last: the one a second call "kills". */
+    private var running: DocumentSession? = null
+    /** Runs after each read of a file's identity, to imitate something happening right then. */
+    private var afterIdentityRead: (File) -> Unit = {}
+    /** [afterIdentityRead] runs between the reading of the bytes and of the size and date, not after both. */
+    private var midRead = false
+    /** The journal is written straight away, on the caller's thread. A test can hold its writes back ([HeldExecutor]). */
+    private var journalExecutor = Executor { it.run() }
+
+    /** A new session. One still open is "killed" first, as the app would be: nothing is saved, and its file is let go. */
+    private fun session(): DocumentSession {
+        running?.abandonForTest()
+        return newSession().also { running = it; it.start() }
+    }
+
+    private fun newSession() = DocumentSession(
         pdf = pdf,
         journalDir = journals,
         open = { opening(it) },
         scheduler = scheduler,
         events = { events += it; onEvent(it) },
         clock = { LocalDateTime.of(2026, 11, 9, 14, 5) },
-        identityOf = { identityReads += it; FileIdentity.of(it) },
-        // These tests "kill" a session by just starting another; don't wait out the dead one's turn.
-        previousSessionWaitMs = 0,
-    ).also { it.start() }
+        identityOf = {
+            identityReads += it
+            val read = FileIdentity.of(it)
+            afterIdentityRead(it)
+            // Size and date are taken after the bytes, as FileIdentity.of does.
+            if (midRead) read.copy(size = it.length(), modifiedMs = it.lastModified()) else read
+        },
+        previousSessionWaitMs = 0, // everything here runs on one thread: there's nothing to wait for
+        journalExecutor = journalExecutor,
+    )
+
+    /** Letting go of the file, so one test's sessions are never in another's way. */
+    @After fun letGo() {
+        journalExecutor.let { if (it is HeldExecutor) it.runAll() }
+        running?.abandonForTest()
+    }
 
     private val occurrence = listOf(listOf(Box(1f, 2f, 3f, 4f)))
 
@@ -239,7 +275,7 @@ class DocumentSessionTest {
         return session()
     }
 
-    @Test fun strokeIsJournaledBeforeAddStrokeReturns() {
+    @Test fun strokeIsHandedToTheJournalAtOnce() {
         val s = session()
         s.addStroke(0, dot)
         assertEquals(1, journalStrokes())
@@ -1125,7 +1161,7 @@ class DocumentSessionTest {
         val s = session()
         s.addStroke(0, dot)
         var hits = -1
-        s.erase(0, acrossLine) { hits = it }
+        s.erase(0, acrossLine) { hits = it.size }
         assertEquals(1, journalStrokes())
         assertEquals(0, hits)
     }
@@ -1135,8 +1171,18 @@ class DocumentSessionTest {
         s.addStroke(0, line)
         s.addStroke(0, dot)
         var hits = -1
-        s.erase(0, acrossLine) { hits = it }
+        s.erase(0, acrossLine) { hits = it.size }
         assertEquals(1, hits)
+    }
+
+    /** The whole of each stroke goes, however far it reaches from the trail: the screen refreshes that much. */
+    @Test fun eraseAnswersWithTheWholeAreaOfWhatItRemoved() {
+        val s = session()
+        s.addStroke(0, line)
+        s.addStroke(0, dot)
+        var removed = emptyList<Box>()
+        s.erase(0, acrossLine) { removed = it }
+        assertEquals(listOf(StrokeOutline.bounds(line)), removed)
     }
 
     /** The pen writes while the worker is working out an erase. Both reach the save, in order. */
@@ -1834,11 +1880,15 @@ class DocumentSessionTest {
         s.addStroke(1, dot)
         reopenFreshFromTheFile()
         // The swap can't happen: the file's name is taken by a folder that isn't empty. This
-        // is after the note is written (and after the file was found unchanged).
+        // is after the note is written, and after the file was found unchanged for the last time.
         fake.duringSave = {
-            pdf.delete()
-            pdf.mkdir()
-            File(pdf, "x").writeText("x")
+            afterIdentityRead = {
+                if (it == pdf) {
+                    pdf.delete()
+                    pdf.mkdir()
+                    File(pdf, "x").writeText("x")
+                }
+            }
         }
         s.addPageAfter(0)
         assertEquals(1, pageNotChanged().size)
@@ -2024,7 +2074,7 @@ class DocumentSessionTest {
         val before = s.pageNumbering
         s.addPageAfter(0)
         var hits = -1
-        s.erase(2, acrossLine, before) { hits = it }
+        s.erase(2, acrossLine, before) { hits = it.size }
         assertEquals(0, hits)
         assertEquals(listOf(line), strokesOn(2))
     }
@@ -2037,7 +2087,7 @@ class DocumentSessionTest {
         scheduler.post {
             s.addPageAfter(0)
             // Page 2 as numbered when asked (empty then); the add runs first, and would put the line under it.
-            s.erase(2, acrossLine, s.pageNumbering) { hits = it }
+            s.erase(2, acrossLine, s.pageNumbering) { hits = it.size }
         }
         assertEquals(0, hits)
         assertEquals(listOf(line), strokesOn(2))
@@ -2064,7 +2114,7 @@ class DocumentSessionTest {
         s.select(2, listOf(Pt(0f, 80f), Pt(60f, 80f), Pt(60f, 120f), Pt(0f, 120f)), numbering = now) { picked = it }
         assertEquals(1, picked?.size)
         var hits = -1
-        s.erase(2, acrossLine, now) { hits = it }
+        s.erase(2, acrossLine, now) { hits = it.size }
         assertEquals(1, hits)
         assertTrue(strokesOn(2).isEmpty())
     }
@@ -2124,7 +2174,7 @@ class DocumentSessionTest {
         assertEquals(listOf(line), strokesOn(2))
     }
 
-    /** The page change checks the file just before changing it, and its save trusts that check: the file is read once, not twice. */
+    /** The file's size and date are looked at before a page is changed. The whole file is read once, just before the swap. */
     @Test fun aPageChangeReadsTheFileOnce() {
         val s = session()
         s.addStroke(1, dot)
@@ -2132,7 +2182,7 @@ class DocumentSessionTest {
         s.addPageAfter(0)
         assertEquals(1, identityReads.count { it == pdf })
         assertEquals(SessionEvent.PagesRenumbered(1), events.last())
-        // An ordinary save still checks for itself.
+        // So for an ordinary save.
         s.addStroke(0, dot)
         identityReads.clear()
         s.saveNow()
@@ -2202,5 +2252,369 @@ class DocumentSessionTest {
         s.removeAddedPage(1)
         assertEquals(listOf<Change>(RotatePages(mapOf(0 to 0, 2 to 180), mapOf(0 to 90, 2 to 270))), journalChanges())
         assertEquals(mapOf(0 to 90, 2 to 270), fake.rotations)
+    }
+
+    // A file changed elsewhere while a save is writing the new version.
+
+    private fun failures() = events.filter { it is SessionEvent.SaveFailed || it is SessionEvent.OpenFailed || it is SessionEvent.WritingStopped }
+
+    /** As a sync app that puts the file's old date back would: only the contents say it changed. */
+    private fun changeKeepingSizeAndDate(text: String) {
+        assertEquals("the test's text must be as long as the file", pdf.length(), text.length.toLong())
+        val date = pdf.lastModified()
+        pdf.writeText(text)
+        pdf.setLastModified(date)
+    }
+
+    @Test fun aFileChangedWhileASaveWritesIsLeftAloneAndTheWritingGoesIntoACopy() {
+        val s = session()
+        s.addStroke(0, dot)
+        fake.duringSave = { fake.duringSave = null; pdf.writeText("new version from sync"); s.addStroke(1, line) }
+        s.saveNow()
+        assertEquals("new version from sync", pdf.readText())
+        assertEquals("items=2", myEdits.readText()) // the stroke from meanwhile too
+        assertEquals(listOf<SessionEvent>(SessionEvent.SavedToCopy(myEdits, CopyReason.CHANGED_WHILE_OPEN)), events.filterIsInstance<SessionEvent.SavedToCopy>())
+        assertEquals(emptyList<SessionEvent>(), failures())
+        assertEquals(myEdits, s.file)
+        assertEquals(0, journalStrokes(myEdits))
+        assertFalse(ChangeJournal.forDocument(journals, pdf).file.exists())
+        assertEquals(setOf(pdf, myEdits), pdf.parentFile!!.listFiles()!!.filter { it.isFile }.toSet()) // no temporary file left
+    }
+
+    @Test fun aChangeWhileSavingThatKeepsSizeAndDateIsSeen() {
+        val s = session()
+        s.addStroke(0, dot)
+        fake.duringSave = { fake.duringSave = null; changeKeepingSizeAndDate("reworked") }
+        s.saveNow()
+        assertEquals("reworked", pdf.readText())
+        assertEquals("items=1", myEdits.readText())
+    }
+
+    /** The last moment it can be seen: the new version is written, and the journal has its note. */
+    @Test fun aChangeAfterTheNewVersionIsWrittenIsSeen() {
+        val s = session()
+        s.addStroke(0, dot)
+        afterIdentityRead = { if (it.name.endsWith("-tmp")) { afterIdentityRead = {}; pdf.writeText("new version from sync") } }
+        s.saveNow()
+        assertEquals("new version from sync", pdf.readText())
+        assertEquals("items=1", myEdits.readText())
+    }
+
+    /** A change to a part of the file the last check had read already: its date gives it away, and it's read again. */
+    @Test fun aChangeInTheMiddleOfTheLastCheckIsSeen() {
+        val s = session()
+        s.addStroke(0, dot)
+        fake.duringSave = {
+            fake.duringSave = null
+            // Right after the bytes were read: what the check has in hand is the old version.
+            afterIdentityRead = { if (it == pdf) { afterIdentityRead = {}; pdf.writeText("changed, longer") } }
+        }
+        midRead = true
+        s.saveNow()
+        assertEquals("changed, longer", pdf.readText())
+        assertEquals("items=1", myEdits.readText())
+    }
+
+    @Test fun redrawnInkAloneMakesNoCopyWhenTheFileChangesWhileSaving() {
+        fake.faultyStrokes[0] = 2
+        val s = session()
+        scheduler.delayed.remove("redraw-ink")!!.let { scheduler.post(it) }
+        fake.duringSave = { fake.duringSave = null; pdf.writeText("new version from sync") }
+        s.saveNow()
+        assertEquals("new version from sync", pdf.readText())
+        assertTrue(events.contains(SessionEvent.ChangedElsewhere))
+        assertFalse(myEdits.exists())
+    }
+
+    /** Neither version can be had back once the page is in the open PDF, so both are kept: theirs, and ours with the page. */
+    @Test fun aFileChangedWhileAPageIsAddedIsLeftAloneAndThePageIsInTheCopy() {
+        val s = session()
+        s.addStroke(1, dot)
+        fake.duringSave = {
+            fake.duringSave = null
+            pdf.writeText("new version from sync")
+            s.addStroke(1, line) // under the old numbers
+        }
+        s.addPageAfter(0)
+        assertEquals("new version from sync", pdf.readText())
+        assertEquals("items=1", myEdits.readText())
+        assertEquals(myEdits, s.file)
+        assertEquals(6, fake.pageCount)
+        assertEquals(1, s.pageNumbering)
+        assertEquals(SessionEvent.PagesRenumbered(1), events.filterIsInstance<SessionEvent.PagesRenumbered>().single())
+        assertEquals(null, s.undo()) // its changes had the old numbers
+        assertEquals(emptyList<SessionEvent>(), failures() + pageNotChanged())
+        // The page's strokes moved with it, the late one too, in the PDF and in the copy's journal.
+        assertEquals(listOf(dot, line), strokesOn(2))
+        assertEquals(listOf(2), journalChanges(myEdits).map { (it as AddItems).page })
+        assertFalse(ChangeJournal.forDocument(journals, pdf).file.exists())
+        // And it goes on in the copy, with the count of pages the copy has.
+        s.addPageAfter(0)
+        assertEquals(7, fake.pageCount)
+        assertEquals("items=2", myEdits.readText())
+        assertEquals("new version from sync", pdf.readText())
+    }
+
+    @Test fun aStrokeOnAPageRemovedWhileTheFileChangedIsKeptAside() {
+        fake.addedPages += 1
+        val s = session()
+        fake.duringSave = {
+            fake.duringSave = null
+            pdf.writeText("new version from sync")
+            s.addStroke(1, dot)
+            s.addStroke(3, line)
+        }
+        s.removeAddedPage(1)
+        assertEquals("new version from sync", pdf.readText())
+        assertEquals(myEdits, s.file)
+        val kept = events.filterIsInstance<SessionEvent.EarlierWritingKept>().single().journal
+        assertEquals(listOf(1, 3), journalOf(kept).map { (it as AddItems).page })
+        assertEquals(listOf(line), strokesOn(2))
+        assertEquals(listOf(2), journalChanges(myEdits).map { (it as AddItems).page })
+        assertEquals(listOf(SessionEvent.PagesRenumbered(1)), events.filterIsInstance<SessionEvent.PagesRenumbered>())
+    }
+
+    /** The copy can't be made either. Nothing is put onto the new version's pages; the next opening rescues the writing. */
+    @Test fun aPageChangeThatFitsInNoFileLeavesTheirsAndTheWritingInTheJournal() {
+        val s = session()
+        s.addStroke(1, dot)
+        val theirs = FakePdfPages()
+        val ours = fake
+        fake.duringSave = {
+            fake.duringSave = null
+            pdf.writeText("new version from sync")
+            ours.failSaveWith = IOException("storage full")
+        }
+        val before = opening
+        opening = { f -> if (f == pdf) theirs else before(f) }
+        s.addPageAfter(0)
+        assertEquals("new version from sync", pdf.readText())
+        assertEquals(emptyList<File>(), myEditsCopies())
+        assertEquals(1, pageNotChanged().size)
+        assertEquals(1, events.count { it is SessionEvent.OpenFailed })
+        assertTrue(ours.closed)
+        assertEquals(0, theirs.itemCount)
+        assertEquals(0, s.pageNumbering)
+        val journal = ChangeJournal.forDocument(journals, pdf).read()!!
+        assertFalse(journal.renumbering)
+        assertEquals(listOf(1), journal.changes.map { (it as AddItems).page })
+        s.close()
+        assertFalse(DocumentSession.anyOpenIn(pdf.parentFile!!)) // the copy's name was let go too
+        opening = before
+        reopenAfterKill()
+        assertEquals("items=1", myEdits.readText())
+        assertEquals("new version from sync", pdf.readText())
+    }
+
+    // One owner to a file.
+
+    private fun openFailed() = events.count { it is SessionEvent.OpenFailed }
+
+    @Test fun aSecondSessionIsRefusedWhileTheFirstIsOpen() {
+        val first = session()
+        first.addStroke(0, dot)
+        events.clear()
+        var opened = 0
+        val second = DocumentSession(pdf, journals, { opened++; FakePdfPages() }, FakeScheduler(), { events += it }, previousSessionWaitMs = 1)
+        second.start()
+        assertEquals(1, openFailed())
+        assertEquals(0, opened)
+        assertEquals(null, second.addStroke(1, line)) // not journaled either: the journal is the first one's
+        assertEquals(1, journalStrokes())
+        second.saveNow()
+        second.close()
+        assertFalse("the first session still owns this PDF", DocumentSession.awaitClosed(pdf, 1))
+        assertTrue(DocumentSession.anyOpenIn(pdf.parentFile!!))
+        assertEquals("original", pdf.readText())
+        // The first goes on as if nothing had happened, and once it has closed the file can be opened.
+        first.addStroke(0, line)
+        first.close()
+        assertEquals("items=2", pdf.readText())
+        assertTrue(DocumentSession.awaitClosed(pdf, 0))
+        events.clear()
+        session()
+        assertEquals(0, openFailed())
+    }
+
+    /** The copy is shown by the library as soon as it's there, and the session is about to write into it. */
+    @Test fun aCopyIsOwnedFromBeforeItExists() {
+        val s = session()
+        s.addStroke(0, dot)
+        pdf.writeText("edited on the laptop")
+        val owned = mutableListOf<Boolean>()
+        fake.duringSave = { owned += !myEdits.exists() && !DocumentSession.awaitClosed(myEdits, 0) }
+        s.saveNow()
+        assertEquals(listOf(true), owned)
+        val other = DocumentSession(myEdits, journals, { FakePdfPages() }, FakeScheduler(), { events += it }, previousSessionWaitMs = 1)
+        other.start()
+        other.close()
+        assertEquals(1, openFailed())
+        assertFalse(DocumentSession.awaitClosed(myEdits, 0))
+        assertFalse(DocumentSession.awaitClosed(pdf, 0)) // the original too, until it has closed
+        s.close()
+        assertFalse(DocumentSession.anyOpenIn(pdf.parentFile!!))
+    }
+
+    @Test fun aCopyThatCouldNotBeMadeIsLetGo() {
+        val s = session()
+        s.addStroke(0, dot)
+        pdf.writeText("edited on the laptop")
+        fake.failNextSave = true
+        s.saveNow()
+        assertTrue(DocumentSession.awaitClosed(myEdits, 0))
+        assertFalse(DocumentSession.awaitClosed(pdf, 0))
+    }
+
+    // The journal is written by a thread of its own.
+
+    @Test fun neitherThePenNorUndoWaitsForTheJournal() {
+        val held = HeldExecutor().also { journalExecutor = it }
+        val s = session()
+        held.holding = true
+        s.addStroke(0, dot)
+        s.addStroke(1, line)
+        s.undo()
+        s.redo()
+        assertEquals(listOf(line), strokesOn(1)) // in the PDF in memory already
+        assertEquals(0, journalStrokes())
+        held.runAll()
+        val journaled = journalChanges()
+        assertEquals(listOf("AddItems", "AddItems", "RemoveItems", "AddItems"), journaled.map { it::class.simpleName })
+        assertEquals(listOf(0, 1, 1, 1), journaled.flatMap { it.pages })
+    }
+
+    /** The journal's thread, stuck from [stick] to [free]: a storage chip busy with something else. */
+    private class SlowJournal : Executor {
+        private val thread = Executors.newSingleThreadExecutor()
+        @Volatile private var gate = CountDownLatch(0)
+        fun stick() { gate = CountDownLatch(1) }
+        fun free() = gate.countDown()
+        fun stop() { free(); thread.shutdown() }
+        override fun execute(task: Runnable) = thread.execute { gate.await(); task.run() }
+    }
+
+    private fun waitUntil(what: String, check: () -> Boolean) {
+        val end = System.nanoTime() + 5_000_000_000
+        while (!check()) {
+            if (System.nanoTime() > end) throw AssertionError("timed out waiting until $what")
+            Thread.sleep(2)
+        }
+    }
+
+    /**
+     * On real threads: a save is under way and stuck on the journal. The new PDF isn't moved
+     * into place before the journal has its note, and the pen writes on meanwhile. Closing then
+     * lets go of the file only once the journal is on the chip.
+     */
+    @Test fun thePenWritesOnWhileASaveWaitsForTheJournal() {
+        val slow = SlowJournal()
+        val worker = WorkerScheduler("slow journal")
+        val seen = Collections.synchronizedList(mutableListOf<SessionEvent>())
+        val s = DocumentSession(pdf, journals, { FakePdfPages() }, worker, { seen += it }, journalExecutor = slow)
+        try {
+            s.start()
+            s.addStroke(0, dot)
+            slow.stick()
+            s.saveNow()
+            waitUntil("the new version is written") { SafeSave.tempFileFor(pdf).exists() }
+            val pen = Thread { repeat(20) { s.addStroke(1, line) } }
+            pen.start()
+            pen.join(2000)
+            assertFalse("the pen waited for the journal", pen.isAlive)
+            assertEquals("original", pdf.readText())
+            slow.free()
+            waitUntil("it's saved") { seen.contains(SessionEvent.Saved) }
+            slow.stick()
+            s.addStroke(2, dot)
+            s.close()
+            assertFalse(DocumentSession.awaitClosed(pdf, 50))
+            slow.free()
+            assertTrue(DocumentSession.awaitClosed(pdf, 5000))
+            assertEquals("items=22", pdf.readText())
+            assertEquals(0, journalStrokes())
+        } finally {
+            slow.stop()
+            worker.killNow()
+        }
+    }
+
+    /** The write fails after the stroke was recorded, so after the pen has gone on: still told once, and saved at once. */
+    @Test fun aJournalThatFailsLaterIsToldAndSavedAtOnce() {
+        val held = HeldExecutor().also { journalExecutor = it }
+        val s = session()
+        held.holding = true
+        s.addStroke(0, dot)
+        s.addStroke(0, line)
+        breakTheJournal()
+        assertTrue(events.none { it == SessionEvent.JournalFailed })
+        held.runAll()
+        assertEquals(1, events.count { it == SessionEvent.JournalFailed })
+        assertEquals("items=2", pdf.readText())
+    }
+
+    /** The journal fails for a stroke made during the last save: no later save would come, so closing does one more. */
+    @Test fun aStrokeTheJournalLostWhileClosingIsStillSaved() {
+        val worker = WorkerScheduler("closing") // the real one: it drops what's posted once it's shutting down
+        val s = DocumentSession(pdf, journals, { fake }, worker, {})
+        s.start()
+        s.addStroke(0, dot)
+        val closing = CountDownLatch(1)
+        fake.duringSave = { fake.duringSave = null; closing.await(); breakTheJournal(); s.addStroke(1, line) }
+        s.close()
+        closing.countDown()
+        assertTrue(worker.awaitTermination(5000))
+        assertEquals("items=2", pdf.readText())
+        assertTrue(DocumentSession.awaitClosed(pdf, 0))
+    }
+
+    @Test fun consecutiveLateStrokesShareOwnershipUntilBothAreWritten() {
+        val held = HeldExecutor().also { journalExecutor = it }
+        val s = session()
+        s.close()
+        held.holding = true
+        assertNotNull(s.addStroke(0, dot))
+        assertNotNull(s.addStroke(1, line))
+        assertFalse(DocumentSession.awaitClosed(pdf, 0))
+        held.runAll()
+        assertTrue(DocumentSession.awaitClosed(pdf, 0))
+        assertEquals(listOf(0, 1), journalChanges().flatMap { it.pages })
+    }
+
+    /** A stroke the pen hands over after the document has closed waits in the journal for the next opening. */
+    @Test fun aStrokeAfterClosingComesBack() {
+        val s = session()
+        s.close()
+        assertTrue(s.addStroke(1, line) != null)
+        assertTrue(DocumentSession.awaitClosed(pdf, 0)) // held only while it was written
+        events.clear()
+        fake = FakePdfPages()
+        val next = session()
+        assertTrue(events.contains(SessionEvent.Replayed(1)))
+        assertEquals(listOf(line), strokesOn(1))
+        // By now the journal is the new session's: the closed one says it can't take the stroke.
+        assertEquals(null, s.addStroke(2, dot))
+        assertEquals(1, journalStrokes())
+        next.close()
+    }
+
+    /** The pen writes while the file keeps changing underneath, on real threads: every stroke ends up in the last copy. */
+    @Test fun strokesDuringMovesIntoCopiesLoseNothing() {
+        val worker = WorkerScheduler("moving")
+        val shared = FakePdfPages(saveDelayMs = 1)
+        val seen = Collections.synchronizedList(mutableListOf<SessionEvent>())
+        val s = DocumentSession(pdf, journals, { f -> if (f == pdf) shared else FakePdfPages() }, worker, { seen += it })
+        s.start()
+        val pen = Thread { repeat(399) { s.addStroke(0, dot); if (it % 10 == 0) s.saveNow() } }
+        pen.start()
+        repeat(8) { s.file.writeText("theirs $it"); Thread.sleep(5) }
+        pen.join()
+        s.addStroke(0, dot) // one more after the last change, so there's something unsaved to make a copy for
+        s.close()
+        assertTrue(worker.awaitTermination(10_000))
+        assertEquals(400, shared.itemCount)
+        assertEquals("items=400", s.file.readText())
+        assertEquals(0, journalStrokes(s.file))
+        assertFalse(DocumentSession.anyOpenIn(pdf.parentFile!!))
+        assertTrue(seen.none { it is SessionEvent.JournalFailed || it is SessionEvent.WritingStopped })
     }
 }

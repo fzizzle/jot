@@ -24,7 +24,7 @@ class InkOverlay {
         var changedAt = 0
 
         /** Each stroke with the version it brought. */
-        val strokes = mutableListOf<Pair<Int, Stroke>>()
+        var strokes = mutableListOf<Pair<Int, Stroke>>()
     }
 
     private val pages = mutableMapOf<Int, PageInk>()
@@ -46,12 +46,12 @@ class InkOverlay {
     }
 
     /**
-     * The page view left [page] and threw its renderings away, so the next one is asked for
-     * at the version now: strokes from before the last [changed] can no longer be missing.
+     * PageView has discarded every older picture and marked outstanding renders for disposal.
+     * Future requests are queued after the strokes have reached the document worker. Keep the
+     * version for late callbacks and margin measurements, but release the points and list storage.
      */
     fun left(page: Int) {
-        val p = pages[page] ?: return
-        p.strokes.removeAll { it.first < p.changedAt }
+        pages[page]?.let { it.strokes = mutableListOf() }
     }
 
     /**

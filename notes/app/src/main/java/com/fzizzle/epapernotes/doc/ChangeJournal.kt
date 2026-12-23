@@ -35,9 +35,12 @@ data class JournalContents(
 data class PendingSave(val result: FileIdentity, val count: Int)
 
 /**
- * A small file in the app's private storage that keeps every change from the moment the pen
+ * A small file in the app's private storage that keeps every change from just after the pen
  * lifts, until the PDF itself has been saved (spec §7.3). If the app is killed or the power
  * goes before the autosave, the changes are read back from here on the next open.
+ *
+ * Every write here waits for the storage chip, and one object is used by one thread at a time:
+ * a session does it all through its [JournalWriter].
  *
  * Plain text, one item per line:
  *
@@ -128,17 +131,23 @@ class ChangeJournal(val file: File) {
         written = names
     }
 
+    /** Adds one change, and returns only once it's on the storage chip. See the list's [append]. */
+    fun append(change: Change) = append(listOf(change))
+
     /**
-     * Adds one change, and returns only once it's on the storage chip. A picture the file
-     * doesn't hold yet goes in with it, just ahead: one write and one sync for both, so there
-     * is never a moment when later lines could count on a picture that isn't safely stored.
+     * Adds [changes], and returns only once they're on the storage chip. A picture the file
+     * doesn't hold yet goes in with them, just ahead of the change that names it: one write and
+     * one sync for all, so there is never a moment when later lines could count on a picture
+     * that isn't safely stored. A power cut midway keeps the first ones whole, in order.
      */
-    fun append(change: Change) {
+    fun append(changes: List<Change>) {
         val names = written ?: picturesInFile()
         written = null // stays unknown if anything below fails
         val text = StringBuilder()
-        val line = line(change, names, text)
-        text.append(line).append('\n')
+        for (change in changes) {
+            val line = line(change, names, text)
+            text.append(line).append('\n')
+        }
         write(text.toString())
         written = names
     }
@@ -287,6 +296,28 @@ class ChangeJournal(val file: File) {
     fun clear() {
         file.delete()
         written = null
+    }
+
+    /**
+     * Keeps the journal file aside, untouched, as `.kept-<time>`, and returns that file. If
+     * moving it fails, it's copied instead: the fresh journal that follows must never be what's
+     * left. With [copy], it's always copied, so the journal stays where it is too.
+     */
+    fun setAside(copy: Boolean = false): File {
+        val kept = generateSequence(System.currentTimeMillis()) { it + 1 }
+            .map { File(file.parentFile, file.name + ".kept-" + it) }
+            .first { !it.exists() }
+        if (copy) {
+            file.copyTo(kept)
+        } else if (file.renameTo(kept)) {
+            written = null
+        } else {
+            file.copyTo(kept)
+        }
+        // It can be the only place a change is, so it's put on the storage chip like the rest.
+        RandomAccessFile(kept, "rw").use { it.fd.sync() }
+        SafeSave.syncFolder(kept)
+        return kept
     }
 
     private fun parseSaving(line: String): PendingSave? {

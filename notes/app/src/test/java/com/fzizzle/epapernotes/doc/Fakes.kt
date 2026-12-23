@@ -4,6 +4,7 @@ import com.fzizzle.epapernotes.ink.Box
 import com.fzizzle.epapernotes.ink.Item
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executor
 
 /** Stands in for a real PDF. Saving writes how many items it holds, so tests can read files back. */
 class FakePdfPages(override var wasRepaired: Boolean = false, private val saveDelayMs: Long = 0, pages: Int = 5) : PdfPages {
@@ -232,5 +233,22 @@ class FakeScheduler : Scheduler {
         val tasks = delayed.values.toList()
         delayed.clear()
         tasks.forEach { post(it) }
+    }
+}
+
+/** Holds back what it's given until told, as a storage chip that takes its time would. */
+class HeldExecutor : Executor {
+    private val held = ArrayDeque<Runnable>()
+    var holding = false
+    val waiting get() = synchronized(held) { held.size }
+
+    override fun execute(task: Runnable) {
+        if (holding) synchronized(held) { held.addLast(task) } else task.run()
+    }
+
+    /** Runs what was held back, in order, and holds nothing back from here on. */
+    fun runAll() {
+        holding = false
+        while (true) (synchronized(held) { held.removeFirstOrNull() } ?: return).run()
     }
 }

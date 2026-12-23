@@ -49,6 +49,19 @@ class PageBitmaps<B : Any>(
         }
     }
 
+    /** Free off-screen pages on memory pressure without blanking the visible page. */
+    @Synchronized
+    fun keepOnly(page: Int?) {
+        val it = entries.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (entry.key.page == page) continue
+            bytes -= sizeOf(entry.value)
+            it.remove()
+            onEvicted(entry.value)
+        }
+    }
+
     /** Drops every rendering, handing each back: the document is being left. */
     @Synchronized
     fun clear() {

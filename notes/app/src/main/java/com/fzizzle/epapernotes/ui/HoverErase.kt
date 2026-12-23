@@ -8,10 +8,12 @@ package com.fzizzle.epapernotes.ui
  * pressure (about 0.1). Plain hovering always reads 0. This turns those hover samples back
  * into an eraser trail, in the page view's pixels.
  *
- * Fed on the UI thread from the page view's hover events.
+ * Fed on the UI thread from the page view's hover events. [onMove] gets each point of the trail
+ * as it comes, so it can be drawn; its `first` is true where a trail begins.
  */
-class HoverErase {
+class HoverErase(private val onMove: (x: Float, y: Float, first: Boolean) -> Unit = { _, _, _ -> }) {
     private val trail = mutableListOf<FloatArray>()
+    val inContact: Boolean get() = trail.isNotEmpty()
 
     /**
      * One hover sample. Returns the finished trail when the press ends (the pen lifts or the
@@ -19,6 +21,7 @@ class HoverErase {
      */
     fun sample(buttonHeld: Boolean, pressure: Float, x: Float, y: Float): List<FloatArray>? {
         if (buttonHeld && pressure > MIN_PRESSURE) {
+            onMove(x, y, trail.isEmpty())
             trail += floatArrayOf(x, y)
             return null
         }
@@ -28,8 +31,11 @@ class HoverErase {
     /** The pen left the screen's range: the trail so far, if any. */
     fun ended(): List<FloatArray>? = if (trail.isEmpty()) null else trail.toList().also { trail.clear() }
 
-    /** A real touch came after all: Onyx's eraser or the screen has it, so drop the trail. */
-    fun cancel() = trail.clear()
+    /**
+     * A real touch came after all: Onyx's eraser or the screen has it, so nothing is erased.
+     * Returns the trail dropped, if any: what was drawn of it is still to be wiped.
+     */
+    fun cancel(): List<FloatArray>? = ended()
 
     private companion object {
         /** Well below a press (0.07 at the lightest seen) and above nothing. */

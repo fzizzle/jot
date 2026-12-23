@@ -23,6 +23,7 @@ import android.widget.GridView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.fzizzle.epapernotes.NotesApp
 import com.fzizzle.epapernotes.doc.DocumentSession
 import com.fzizzle.epapernotes.storage.SafeSave
 import com.fzizzle.epapernotes.library.CourseColours
@@ -36,7 +37,6 @@ import com.fzizzle.epapernotes.library.LaunchOpen
 import com.fzizzle.epapernotes.library.LibraryWalk
 import com.fzizzle.epapernotes.library.NameMatch
 import com.fzizzle.epapernotes.library.PdfEntry
-import com.fzizzle.epapernotes.library.ThumbnailCache
 import com.fzizzle.epapernotes.library.TileMarks
 import com.fzizzle.epapernotes.library.progressOf
 import com.fzizzle.epapernotes.library.Volumes
@@ -64,7 +64,6 @@ class LibraryActivity : Activity() {
     private lateinit var prefs: LibraryPrefs
     private val disk = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private lateinit var thumbnailCache: ThumbnailCache
     private var thumbnails: ThumbnailLoader? = null
 
     private lateinit var library: View
@@ -193,7 +192,6 @@ class LibraryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = LibraryPrefs(this)
-        thumbnailCache = ThumbnailCache(File(cacheDir, "thumbnails"))
         lastPages = LastPageStore(this)
         continuePicture = ContinuePicture(cacheDir, prefs)
         adapter = LibraryAdapter({ thumbnails?.bitmapFor(it) }, ::marksFor, ::detailFor)
@@ -312,6 +310,11 @@ class LibraryActivity : Activity() {
         // dropped here would leave its tile grey.
         main.removeCallbacks(showPendingThumbnails)
         showPendingThumbnails.run()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (ThumbnailLoader.memoryIsShort(level)) thumbnails?.trimMemory()
     }
 
     override fun onDestroy() {
@@ -797,7 +800,17 @@ class LibraryActivity : Activity() {
         // The list view shows no pictures, so none are fetched for it.
         // But the rows' writing marks and page counts come from the PDFs' facts all the same.
         if (prefs.listView) return loader.showFacts(onScreen().filterIsInstance<PdfEntry>())
-        loader.show(adapter.entries.filterIsInstance<PdfEntry>(), onScreen().filterIsInstance<PdfEntry>())
+        loader.show(pdfsInFolder(), onScreen().filterIsInstance<PdfEntry>())
+    }
+
+    /** [pdfsInFolder]'s last answer, and the entries it was made from. */
+    private var pdfsOf: Pair<List<Entry>, List<PdfEntry>> = Pair(emptyList(), emptyList())
+
+    /** The PDFs among the grid's entries: the same list until the entries change, so scrolling neither makes it again nor sends the loader back to its top. */
+    private fun pdfsInFolder(): List<PdfEntry> {
+        val entries = adapter.entries
+        if (pdfsOf.first !== entries) pdfsOf = entries to entries.filterIsInstance<PdfEntry>()
+        return pdfsOf.second
     }
 
     private fun watchedChildren(): List<File> =
@@ -815,7 +828,7 @@ class LibraryActivity : Activity() {
     }
 
     private fun newThumbnails() = ThumbnailLoader(
-        thumbnailCache,
+        (application as NotesApp).thumbnailCache,
         // Asked afresh each time: a card can come and go while the app runs.
         storageIn = { Volumes.holding(StorageVolumes.mounted(this), it) != null },
         onFacts = { factsReady() },
@@ -854,8 +867,8 @@ class LibraryActivity : Activity() {
         pendingThumbnails.clear()
     }
 
-    /** The loader and library folder the drawing ahead was last started for: once each. */
-    private var aheadFor: Pair<ThumbnailLoader, File>? = null
+    /** The library folder [thumbnails] was last set to draw ahead: once each. Null for a new loader. */
+    private var aheadFor: File? = null
 
     /**
      * Once the library is on screen, the thumbnails of every PDF in it that has none are drawn
@@ -867,8 +880,8 @@ class LibraryActivity : Activity() {
     private fun startDrawingAhead() {
         val loader = thumbnails ?: return
         val root = root ?: return
-        if (aheadFor == loader to root) return
-        aheadFor = loader to root
+        if (aheadFor == root) return
+        aheadFor = root
         loader.drawAhead(LibraryWalk.pdfsUnder(root))
     }
 
@@ -887,6 +900,10 @@ class LibraryActivity : Activity() {
 
     private fun switchThumbnails(on: Boolean) {
         thumbnails?.stop()
+        // The old loader's pictures still on their way to tiles go too: put on now, they'd show with thumbnails off.
+        main.removeCallbacks(showPendingThumbnails)
+        pendingThumbnails.clear()
+        aheadFor = null
         thumbnails = if (on) newThumbnails() else null
         adapter.show(adapter.entries, thumbnails = on)
         tilesOnScreenChanged()
@@ -918,7 +935,7 @@ class LibraryActivity : Activity() {
         }
         thumbnails?.let { loader ->
             val showing = onScreen().filterIsInstance<PdfEntry>().toSet()
-            val (onScreen, rest) = adapter.entries.filterIsInstance<PdfEntry>().partition { it in showing }
+            val (onScreen, rest) = pdfsInFolder().partition { it in showing }
             loader.redraw(onScreen, rest)
         }
         index?.check(full = true)

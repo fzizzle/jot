@@ -9,6 +9,7 @@ import com.fzizzle.epapernotes.ink.StrokeStyle
 import com.fzizzle.epapernotes.tools.LiveStroke
 import com.fzizzle.epapernotes.tools.LiveLine
 import com.onyx.android.sdk.api.device.epd.EpdController
+import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
@@ -64,6 +65,9 @@ class PenInput(
     @Volatile var drawsInk = false
         private set
 
+    /** A hover eraser's trail is being drawn ([hoverEraseTo]). UI thread. */
+    private var hoverTrail = false
+
     fun on(limit: Rect) {
         if (helper != null) return
         val h = TouchHelper.create(view, callback)
@@ -73,12 +77,24 @@ class PenInput(
         h.enableSideBtnErase(false)
         helper = h
         applyLine()
+        startDrawing(h)
+    }
+
+    /**
+     * Onyx draws the pen from here on, and button 2's trail too. Switching raw drawing on or
+     * off puts the eraser's drawing back to off inside the SDK (TouchHelper.resetPenDefaultRawDrawing),
+     * so it's asked for again each time, and only after. The trail takes the live line's colour and
+     * width: thin grey while button 2 is held. A Boox without the feature ignores the call.
+     */
+    private fun startDrawing(h: TouchHelper) {
         drawsInk = true
         h.setRawDrawingEnabled(true)
+        h.setEraserRawDrawingEnabled(true, ERASER_TRAIL_STYLE)
     }
 
     fun off() {
         val h = helper ?: return
+        endHoverErase()
         h.setRawDrawingEnabled(false)
         drawsInk = false
         isWriting = false // as in pause()
@@ -89,6 +105,7 @@ class PenInput(
 
     fun pause() {
         val h = helper ?: return
+        endHoverErase()
         h.setRawDrawingEnabled(false)
         drawsInk = false
         // Onyx may send no end callback for a stroke this cut short. Left true, the screen
@@ -99,8 +116,36 @@ class PenInput(
 
     fun resume() {
         val h = helper ?: return
-        drawsInk = true
-        h.setRawDrawingEnabled(true)
+        startDrawing(h)
+    }
+
+    /**
+     * Button 2 pressed while hovering ([HoverErase]): Onyx sees no touch then and draws nothing,
+     * so its trail is drawn on the panel point by point, through the calls the SDK's own
+     * EpdPenManager uses. Panel only, like all live ink: the page never gets it. [x], [y] are
+     * [view] pixels. Returns false if nothing was drawn: fast-ink is paused, or Onyx has the pen. UI thread.
+     */
+    fun hoverEraseTo(x: Float, y: Float): Boolean {
+        if (!drawsInk || isWriting) {
+            endHoverErase()
+            return false
+        }
+        if (hoverTrail) {
+            EpdController.quadTo(view, x, y, UpdateMode.DU)
+        } else {
+            EpdController.moveTo(view, x, y, THIN_GREY_PX)
+            hoverTrail = true
+        }
+        return true
+    }
+
+    /** The hover eraser lifted, or something else took over: the next trail starts afresh. UI thread. */
+    fun endHoverErase() {
+        if (!hoverTrail) return
+        hoverTrail = false
+        // The raw callback can win the race with Android's DOWN. A synthetic lift then
+        // would end the real stroke Onyx has just started.
+        if (!isWriting) EpdController.penUp()
     }
 
     /**
@@ -212,6 +257,9 @@ class PenInput(
 
     companion object {
         private const val THIN_GREY_PX = 2f
+
+        /** The eraser style the SDK itself names when it resets the pen. */
+        private const val ERASER_TRAIL_STYLE = TouchHelper.STROKE_STYLE_DASH
 
         /** How long posting stays open for [showAlone]: the strip's frame, drawn and composed, with room to spare. */
         private const val POST_OPEN_MS = 150L

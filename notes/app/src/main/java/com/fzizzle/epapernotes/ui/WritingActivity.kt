@@ -52,6 +52,7 @@ import com.fzizzle.epapernotes.tools.placedOn
 import com.fzizzle.epapernotes.ui.StripButton.Glyph
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -67,6 +68,9 @@ class WritingActivity : Activity() {
 
     private lateinit var session: DocumentSession
     private lateinit var findBar: FindBar
+
+    /** The strip's and the find bar's buttons ignore touches while the nib is on the page. */
+    private val barTouches = PenContactGuard { nibDown }
     private var find: DocumentFind? = null
     private var findFirstShowPending = false
     private var findClosing = false
@@ -125,7 +129,7 @@ class WritingActivity : Activity() {
     private var notSaving: String? = null
     private var failedSaves = 0 // in a row
     private var writingStopped = false // SessionEvent.WritingStopped: it lasts until the file is closed
-    private var pageCount = 0
+    private val pageCount get() = geometry.pageCount
     private lateinit var pen: PenInput
     private lateinit var toolButtons: Map<Tool, StripButton>
     private lateinit var undoButton: StripButton
@@ -142,11 +146,30 @@ class WritingActivity : Activity() {
     /** The button the pen last showed while hovering or landing. UI thread. */
     private var hoverButton = PenButton.NONE
 
+    /**
+     * Each page's size and placement, as far as they've been read ([layOutPages]). A page it
+     * doesn't know yet is never put on show, measured, drawn ahead or written on. UI thread.
+     */
+    private var geometry = PageGeometry.NONE
     /** For each page, PDF space to display points, inverted: how a pen point finds its place in the PDF. */
-    private var displayToPdf: List<Affine> = emptyList()
-    private var pdfToDisplay: List<Affine> = emptyList()
-    /** Each page's size as shown, as last laid out: kept so a rotation only reads the pages that turned. */
-    private var pageSizes: List<SizePt> = emptyList()
+    private val displayToPdf get() = geometry.displayToPdf
+    private val pdfToDisplay get() = geometry.pdfToDisplay
+    private val pageSizes get() = geometry.sizes
+
+    /**
+     * True from a layout until the page on show has its picture: the rest of the document's
+     * pages aren't read before that ([readRestOfPages]), so they don't hold it up. UI thread.
+     */
+    private var restWaiting = false
+    private val restWaitOver = Runnable { readRestOfPages() }
+
+    /** The page ‹ or › is to reach once the pages on the way are read ([turnNow]), or NO_PAGE. UI thread. */
+    private var turnWaiting = NO_PAGE
+    private val turnWhenIdle = Runnable { turnNow(waited = true) }
+
+    /** Whether to offer to rotate the pages ([offerRotation]) once all of them are read. UI thread. */
+    private var rotationOfferDue = false
+    private val offerWhenIdle = Runnable { offerRotationWhenIdle() }
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -154,9 +177,9 @@ class WritingActivity : Activity() {
     private val jumpNow: Runnable = object : Runnable {
         override fun run() {
             val page = jumpWaiting
-            if (page == NO_PAGE || !resumed) return
+            if (page == NO_PAGE || !resumed || !geometry.knows(page)) return
             handler.removeCallbacks(this)
-            if (pen.isWriting || screenPenDown || fingerGesture || dialogOpen || pageChangeUnderWay) {
+            if (busy()) {
                 handler.postDelayed(this, SHOW_PAUSE_MS)
                 return
             }
@@ -224,14 +247,7 @@ class WritingActivity : Activity() {
     private val retryShow = object : Runnable {
         override fun run() {
             if (!showPending || pen.isWriting) return
-            // Still in a run of erases (EraseSettle): look again when its wait is up.
-            val wait = eraseSettle.waitMs(SystemClock.uptimeMillis(), eraserHeld())
-            if (wait > 0) {
-                handler.postDelayed(this, wait)
-                return
-            }
-            Log.i(TAG, "show retried after idle")
-            showWithoutFastInk()
+            showAfterErasing() // still in a run of erases, it looks again when the wait is up
         }
     }
 
@@ -308,14 +324,20 @@ class WritingActivity : Activity() {
      */
     private var screenPenDown = false
 
+    /** Button 2 can report pressure through hover alone. Plain hovering leaves the bars usable. */
+    private val nibDown get() = pen.isWriting || screenPenDown || pages.hoverErasing
+
     /** Whether the screen follows the pen stroke under way, rather than Onyx (see [screenPen]). UI thread. */
     private var screenStroke = false
 
     /** [penMapping] when the screen's stroke began: a traced stroke is placed with the view as it was then. UI thread. */
     private var screenStrokeMapping: PenMapping? = null
 
-    /** Latched when button 2 is pressed with the pen hovering, where a hover erase begins (UI thread). */
-    private var hoverEraseNumbering = 0
+    /** [penMapping] where the hover erase under way began, as [strokeMapping] is for Onyx's strokes. UI thread. */
+    private var hoverEraseMapping: PenMapping? = null
+
+    /** Some of that erase's trail was drawn on the panel, so it's to be wiped even if it missed. UI thread. */
+    private var hoverEraseDrawn = false
 
     /** Whether the app records the stroke Onyx is following (see where it's set, in onPenDown). */
     @Volatile private var onyxOwnsStroke = true
@@ -332,7 +354,7 @@ class WritingActivity : Activity() {
      * or a dialog. Not while the screen has the pen down; its lift tries again.
      */
     private val resumeFastInk = Runnable {
-        if (screenPenDown) return@Runnable
+        if (screenPenDown || pages.hoverErasing) return@Runnable
         // A page shown mid-pinch (its picture arrived) mustn't turn fast-ink on under the
         // fingers: the panel would stop following the page. The gesture's end resumes it.
         if (fingerGesture) return@Runnable
@@ -407,7 +429,7 @@ class WritingActivity : Activity() {
             setTextColor(Color.BLACK)
             gravity = Gravity.CENTER
             fontFeatureSettings = "tnum" // even-width digits, so the number doesn't jiggle as pages turn
-            setOnClickListener { askForPage() } // tap the number to jump to a page
+            barTouches.listen(this) { askForPage() } // tap the number to jump to a page
         }
         // A little under 5% of the height (spec §6.2): the owner asked for it slightly thinner.
         val stripHeight = (resources.displayMetrics.heightPixels * 0.044f).toInt()
@@ -422,10 +444,10 @@ class WritingActivity : Activity() {
         val left = StripRow(this, side = side, gap = gap)
         val island = IslandRow(this, side = side, gap = gap / 3)
         val right = StripRow(this, side = side, gap = gap)
-        fun button(row: StripRow, glyph: Glyph, description: String, gaps: Int = 1, onClick: () -> Unit) =
+        fun button(row: StripRow, glyph: Glyph, description: String, gaps: Int = 1, onHold: (() -> Unit)? = null, onClick: () -> Unit) =
             StripButton(this, glyph, description).also {
                 it.showsPress = false
-                it.setOnClickListener { onClick() }
+                barTouches.listen(it, onHold, onClick)
                 row.addSquare(it, gaps)
             }
         button(left, Glyph.BACK, "Back to the list") { leave() }
@@ -448,12 +470,10 @@ class WritingActivity : Activity() {
         // changes with a zoom, which refreshes the screen anyway.
         fitButton = button(right, Glyph.FIT, "Fit the whole page") { fitPage() }.apply { isEnabled = false }
         menuButton = button(right, Glyph.MENU, "Page menu", gaps = 2) { openPageMenu() }
-        previousButton = button(right, Glyph.PREVIOUS, "Previous page. Hold for the first page.") { turn(forward = false) }
-        previousButton.setOnLongClickListener { goToEnd(first = true); true } // true: the lift doesn't also turn a page
+        previousButton = button(right, Glyph.PREVIOUS, "Previous page. Hold for the first page.", onHold = { goToEnd(first = true) }) { turn(forward = false) }
         right.addView(indicator, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply { marginEnd = gap })
         // On the last page it's + instead, and adds a page after it (updateIndicator).
-        nextButton = button(right, Glyph.NEXT, NEXT_DESCRIPTION, gaps = 0) { nextOrAdd() }
-        nextButton.setOnLongClickListener { goToEnd(first = false); true }
+        nextButton = button(right, Glyph.NEXT, NEXT_DESCRIPTION, gaps = 0, onHold = { goToEnd(first = false) }) { nextOrAdd() }
         // The arrow's tip sits closer to its tile's edge than the chevron's does (0.28 of the
         // tile against 0.40), so ← gets that much more room and the two marks sit evenly in from
         // the screen's edges.
@@ -469,7 +489,7 @@ class WritingActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.START
             setPadding(gap, 0, 0, 0)
             // Only does anything while it says "Not saved" ([notSaving]).
-            setOnClickListener { explainNotSaving() }
+            barTouches.listen(this) { explainNotSaving() }
         }
         val strip = CentredStrip(this, gap = gap, start = left, middle = island, end = right, middleHeight = side, title = fileName).apply {
             setBackgroundColor(Color.WHITE)
@@ -481,7 +501,7 @@ class WritingActivity : Activity() {
             addView(strip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, stripHeight))
             // The line between the strip and the page, which also shows where the owner is (ProgressRule).
             addView(progressRule, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ProgressRule.HEIGHT_PX))
-            findBar = FindBar(this@WritingActivity, side, ::askForFind, { stepFind(-1) }, { stepFind(1) }, { closeFindWhenIdle() })
+            findBar = FindBar(this@WritingActivity, side, barTouches, ::askForFind, { stepFind(-1) }, { stepFind(1) }, { closeFindWhenIdle() })
             addView(findBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, side))
             addView(pages, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             // The status bar is hidden (hideStatusBar), but a swipe can bring it back for a
@@ -515,12 +535,18 @@ class WritingActivity : Activity() {
                     // A picture made while either setting changes is dropped when it comes
                     // (dropAllRenderings), so reading the two one after the other is enough.
                     PageLook.applyTo(bitmap, contrast, darkTextAsBlack)
-                    runOnUiThread { pages.pageRendered(page, width, bitmap) }
+                    runOnUiThread {
+                        pages.pageRendered(page, width, bitmap)
+                        if (page == pages.viewport?.page) readRestOfPages()
+                    }
                 } catch (e: Throwable) {
                     // Throwable, not Exception: running out of memory for one picture must still reach
                     // renderFailed, or that page at that width is never asked for again and stays grey.
                     Log.w(TAG, "render failed page=$page", e)
-                    runOnUiThread { pages.renderFailed(page, width) }
+                    runOnUiThread {
+                        pages.renderFailed(page, width)
+                        if (page == pages.viewport?.page) readRestOfPages()
+                    }
                 }
             }
         }
@@ -544,6 +570,7 @@ class WritingActivity : Activity() {
             }
         }
         pages.onViewportChanged = {
+            eraseSettle.otherChange()
             // A pinch comes here on every finger movement, and the line width and the writing
             // area are each a call into Onyx's SDK. Fast-ink is paused for the gesture, so Onyx
             // only needs them once the fingers lift: both are told then, once (onFingerGestureEnd).
@@ -557,8 +584,8 @@ class WritingActivity : Activity() {
         // Read now, before anything stores a page for this file: was it ever opened before?
         val openedBefore = lastPages.has(path)
         layOutPages(startPage = lastPages.get(path)) {
-            findWrittenPages()
-            offerRotation(openedBefore)
+            // Not over another question (a damaged file's): then it isn't asked at all.
+            rotationOfferDue = !openedBefore && !dialogOpen
             pages.post {
                 documentShown = true
                 // If the app opened this document by itself at its start (LaunchOpen): it got here.
@@ -584,6 +611,7 @@ class WritingActivity : Activity() {
             onStroke = { points -> onPenStroke(points) },
             onEraseTrail = { points -> onEraseTrail(points) },
             onPenUp = {
+                barTouches.penLifted(SystemClock.uptimeMillis())
                 if (showPending) retryShowWhenIdle()
                 if (pauseWhenLifted) runOnUiThread { toolStateChanged() }
             },
@@ -591,12 +619,22 @@ class WritingActivity : Activity() {
         pages.onStylusHover = { button ->
             penSeenAt = SystemClock.uptimeMillis()
             if (button != hoverButton) {
-                if (button == PenButton.ERASER_END) penMapping?.let { hoverEraseNumbering = it.numbering }
                 hoverButton = button
                 publishPenChoice()
             }
         }
+        pages.onHoverEraseMove = { x, y, first ->
+            if (first) {
+                hoverEraseMapping = penMapping
+                hoverEraseDrawn = false
+                shownPageUntouched = false
+                if (toolState.hasSelection) selectionListener.cleared()
+            }
+            if (pen.hoverEraseTo(x, y)) hoverEraseDrawn = true
+            else if (!pen.drawsInk) layer.hoverEraseTo(x, y)
+        }
         pages.onHoverEraseTrail = { points -> onHoverEraseTrail(points) }
+        pages.onHoverEraseDropped = { points -> onHoverEraseDropped(points) }
         pages.onStylusDown = { button ->
             penSeenAt = SystemClock.uptimeMillis()
             shownPageUntouched = false
@@ -607,7 +645,8 @@ class WritingActivity : Activity() {
         // A palm that lands while the pen is writing must not pause fast-ink (that cuts the
         // stroke) or move the page. Fingers work again as soon as the pen lifts.
         // Nor while pages are renumbered: a push past a zoomed page's edge turns the page.
-        pages.fingersAllowed = { !pen.isWriting && !screenPenDown && !pageChangeUnderWay }
+        // Nor, for the same reason, in the moment before the pages either side have been read.
+        pages.fingersAllowed = { !nibDown && !pageChangeUnderWay && neighboursRead() }
         pages.onFingerGestureStart = {
             Log.i(TAG, "fingers down: pause fast-ink")
             fingerGesture = true
@@ -651,7 +690,7 @@ class WritingActivity : Activity() {
             }
         }
         pages.quietTime = { pen.drawsInk && !pen.isWriting }
-        pages.mayReadyAhead = { !trimMargins || (it in measuredOnce && it !in measuring) }
+        pages.mayReadyAhead = { geometry.knows(it) && (!trimMargins || (it in measuredOnce && it !in measuring)) }
         // Its picture then reaches the panel the usual way (onPageShown, below).
         pages.onRefitReady = { refitShownPage() }
         pages.onPictureReady = { if (it == jumpWaiting) jumpNow.run() }
@@ -678,79 +717,221 @@ class WritingActivity : Activity() {
     }
 
     /**
-     * Reads every page's size and placement on the worker, then lays the pages out at
-     * [startPage], or the page on show: at the start, and again once a page has turned. A
-     * rotation replayed at open can come before the first layout, so then it's the last page open.
-     *
-     * [turned]: only these pages may have changed (a rotation), so only they are read again
-     * and the rest keep the size and placement they were laid out with. In a 200-page file,
-     * turning one page then loads one page, not all of them.
+     * Lays the pages out at [startPage], or the page on show: at the start, and again once pages
+     * are renumbered. Only that page and its neighbours are read first, on the worker, so a long
+     * document is on screen as soon as a short one. The rest are read once the page on show has
+     * its picture ([readRestOfPages]), or as they're asked for ([readAround]).
      */
-    private fun layOutPages(startPage: Int? = null, turned: Set<Int>? = null, then: () -> Unit) {
-        // Nothing laid out yet (that rotation replayed at open): there's nothing to keep, read them all.
-        val onlyTurned = turned != null && pdfToDisplay.isNotEmpty()
+    private fun layOutPages(startPage: Int? = null, then: () -> Unit) {
+        val asked = startPage ?: pages.viewport?.page ?: lastPages.get(path)
         // At open with Trim margins, the first page's printed area is measured with the layout,
         // so the page is fitted to it from the first draw instead of refitting a moment later.
-        val firstPage = if (trimMargins && pdfToDisplay.isEmpty()) startPage ?: lastPages.get(path) else null
-        val firstInk = firstPage?.let { pages.inkVersion(it) } ?: 0
+        val measureFirst = trimMargins && pageSizes.isEmpty()
+        val firstInk = pages.inkVersion(asked)
         val askedUnder = numbering
+        val started = SystemClock.uptimeMillis()
         session.runOnDocument { pdf ->
             val file = pdf as PdfFile
             // Throwable: running out of memory too. The worker would swallow it, and the screen,
             // waiting for this answer (a page change holds the pen until it comes), would never hear.
             // On the worker, where pages are added and removed: exactly the numbering these pages have.
             val readUnder = session.pageNumbering
-            val (count, read) = try {
-                val count = file.pageCount
-                val toRead = if (onlyTurned) turned.orEmpty().filter { it in 0 until count } else (0 until count).toList()
-                count to toRead.associateWith { file.layout(it) }
+            val count: Int
+            val first: Int
+            val read: Map<Int, PagePlacement>
+            try {
+                count = file.pageCount
+                first = asked.coerceIn(0, count - 1)
+                read = readPlacements(file, listOf(first, first + 1, first - 1).filter { it in 0 until count })
             } catch (e: Throwable) {
                 Log.w(TAG, "laying out the pages failed", e)
-                runOnUiThread { layoutFailed() }
+                runOnUiThread { if (askedUnder == numbering) layoutFailed() }
                 return@runOnDocument
             }
-            val first = firstPage?.coerceIn(0, count - 1)
-            val firstArea = first?.let { p -> read[p]?.first?.let { s -> printedAreaOf(file, p, SizePt(s.width, s.height)) } }
+            val firstSize = read.getValue(first).size
+            val firstArea = if (measureFirst) printedAreaOf(file, first, firstSize) else null
             runOnUiThread {
-                // Asked for before the pages were renumbered (a rotation's layout, say): the
-                // renumbering has laid out every page since, so this one has nothing to add.
+                // Asked for before the pages were renumbered: the renumbering has asked for a
+                // layout since, so this one has nothing to add.
                 if (askedUnder != numbering) {
                     Log.i(TAG, "layout from before the pages were renumbered: dropped")
                     return@runOnUiThread
                 }
-                if (onlyTurned && (pageSizes.size != count || pdfToDisplay.size != count)) {
-                    // What was kept doesn't match the file. It shouldn't happen (the page count only changes through pagesRenumbered, which reads everything), but then read everything.
-                    layOutPages(startPage, turned = null, then = then)
-                    return@runOnUiThread
-                }
-                // The pages just read, and for the rest what's laid out now. "Now", not when
-                // this was asked for: a second rotation's answer builds on the first one's.
-                val sizes = List(count) { read[it]?.first?.let { s -> SizePt(s.width, s.height) } ?: pageSizes[it] }
-                val transforms = List(count) { read[it]?.second ?: pdfToDisplay[it] }
-                // A page that turned has renderings, and a printed area, the wrong way round.
-                // One being measured is dropped when it comes (printedAreaFound).
-                pdfToDisplay.indices.filter { it < transforms.size && transforms[it] != pdfToDisplay[it] }.forEach {
-                    pages.pageRotated(it)
-                    printedAreas.remove(it)
-                    measuredOnce.remove(it)
-                    measuring.remove(it)
-                }
-                if (first != null && firstArea != null) {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val fresh = PageGeometry(count, estimate = firstSize).also { it.put(read) }
+                // Whatever was kept of a page that isn't known to be the same goes.
+                pageSizes.indices.filter { geometry.knows(it) && !(fresh.knows(it) && fresh.pdfToDisplay[it] == pdfToDisplay[it]) }
+                    .forEach { forgetLook(it) }
+                if (firstArea != null) {
                     printedAreas[first] = PrintedArea(firstArea, firstInk)
                     measuredOnce += first
                 }
-                pageCount = sizes.size
-                pageSizes = sizes
-                pdfToDisplay = transforms
-                displayToPdf = transforms.map { it.inverse() }
+                geometry = fresh
+                turnWaiting = NO_PAGE
                 laidOutNumbering = readUnder // before setPages, which publishes the pen's mapping
-                pages.setPages(sizes, transforms, startPage ?: pages.viewport?.page ?: lastPages.get(path), fitBoxes())
+                // The rest waits for the page's picture, but not for ever: the view may not be
+                // drawn at all for now (the screen off, say).
+                restWaiting = true
+                handler.removeCallbacks(restWaitOver)
+                handler.postDelayed(restWaitOver, REST_WAIT_MS)
+                Log.i(TAG, "laid out: page ${first + 1} of $count, ${read.size} read, ms=${SystemClock.uptimeMillis() - started}")
+                pages.setPages(pageSizes, pdfToDisplay, first, fitBoxes())
                 // The page on show is laid out anew. (At open the view may have no size yet; then
                 // setPages waits for it, and pageMaybeTurned does this.)
                 pages.viewport?.let { pageArrived(it.page) }
                 then()
             }
         }
+    }
+
+    /**
+     * The [turned] pages were rotated: reads them again and lays the pages out on the page on
+     * show, the rest keeping the size and placement they have. In a 200-page file, turning one
+     * page then loads one page, not all of them.
+     *
+     * A page not read yet needs nothing: the PDF has the rotation by now, so it's read as
+     * turned. The same goes for a rotation replayed at open, before the first layout: that
+     * layout's answer comes before this one's, read with the rotation in place.
+     */
+    private fun layOutTurned(turned: Set<Int>, then: () -> Unit) {
+        val again = turned.filter { geometry.knows(it) }
+        val askedUnder = numbering
+        session.runOnDocument { pdf ->
+            val file = pdf as PdfFile
+            val readUnder = session.pageNumbering
+            val count: Int
+            val read: Map<Int, PagePlacement>
+            try {
+                count = file.pageCount
+                read = readPlacements(file, again.filter { it in 0 until count })
+            } catch (e: Throwable) {
+                Log.w(TAG, "laying out the turned pages failed", e)
+                runOnUiThread { if (askedUnder == numbering) layoutFailed() }
+                return@runOnDocument
+            }
+            runOnUiThread {
+                // The renumbering has asked for a layout since, so this one has nothing to add.
+                if (askedUnder != numbering) {
+                    Log.i(TAG, "layout from before the pages were renumbered: dropped")
+                    return@runOnUiThread
+                }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (pageCount != count) {
+                    // What was kept doesn't match the file. It shouldn't happen (the page count only changes through pagesRenumbered), but then start over.
+                    layOutPages(then = then)
+                    return@runOnUiThread
+                }
+                if (read.isNotEmpty()) {
+                    // A page that turned has renderings, and a printed area, the wrong way round.
+                    // One being measured is dropped when it comes (printedAreaFound).
+                    read.filter { (page, placement) -> placement.pdfToDisplay != pdfToDisplay[page] }.keys.forEach { forgetLook(it) }
+                    geometry.put(read)
+                    laidOutNumbering = readUnder // before setPages, which publishes the pen's mapping
+                    pages.setPages(pageSizes, pdfToDisplay, pages.viewport?.page ?: lastPages.get(path), fitBoxes())
+                    pages.viewport?.let { pageArrived(it.page) }
+                }
+                then()
+            }
+        }
+    }
+
+    /** [page] isn't laid out as it was: its pictures and its printed area go. UI thread. */
+    private fun forgetLook(page: Int) {
+        pages.pageRotated(page)
+        printedAreas.remove(page)
+        measuredOnce.remove(page)
+        measuring.remove(page)
+    }
+
+    /** On the worker: [wanted] pages' sizes and placements, in that order, stopping early once [budgetMs] is spent (never before the first). */
+    private fun readPlacements(file: PdfFile, wanted: List<Int>, budgetMs: Long = Long.MAX_VALUE): Map<Int, PagePlacement> {
+        val started = SystemClock.uptimeMillis()
+        val read = LinkedHashMap<Int, PagePlacement>()
+        for (page in wanted) {
+            if (read.isNotEmpty() && SystemClock.uptimeMillis() - started >= budgetMs) break
+            val (size, transform) = file.layout(page)
+            read[page] = PagePlacement(SizePt(size.width, size.height), transform)
+        }
+        return read
+    }
+
+    /**
+     * UI thread. The page on show has its picture (or won't get one soon): now what waited for
+     * it. The neighbours are measured (Trim margins), and the pages not read yet are read.
+     */
+    private fun readRestOfPages() {
+        if (!restWaiting || isFinishing || isDestroyed) return
+        restWaiting = false
+        handler.removeCallbacks(restWaitOver)
+        if (trimMargins) pages.viewport?.let { v -> listOf(v.page + 1, v.page - 1).filter { geometry.knows(it) }.forEach { measure(it) } }
+        readNextPages(SystemClock.uptimeMillis())
+    }
+
+    /**
+     * Reads a few more pages, those nearest the page on show first, and so on until all are
+     * known. A few at a time, each asked for once the last have come: page pictures, strokes and
+     * saves get their turn on the worker in between.
+     */
+    private fun readNextPages(started: Long) {
+        if (isFinishing || isDestroyed) return
+        val next = geometry.nextToRead(around = pages.viewport?.page ?: 0, limit = READ_CHUNK_PAGES)
+        if (next.isNotEmpty()) return readPages(next) { readNextPages(started) }
+        Log.i(TAG, "all $pageCount pages read, ms=${SystemClock.uptimeMillis() - started}")
+        findWrittenPages()
+        offerRotationWhenIdle()
+    }
+
+    /** UI thread. [page] is wanted on show, or is there: it and its neighbours are read next, if they haven't been. */
+    private fun readAround(page: Int) {
+        val wanted = listOf(page, page + 1, page - 1).filter { it in pageSizes.indices && !geometry.knows(it) }
+        if (wanted.isNotEmpty()) readPages(wanted)
+    }
+
+    /** Reads [wanted] pages on the worker and takes them in ([pagesRead]), then [then]. Dropped if the pages have been laid out anew meanwhile. */
+    private fun readPages(wanted: List<Int>, then: () -> Unit = {}) {
+        val into = geometry
+        val askedUnder = numbering
+        fun stale() = into !== geometry || askedUnder != numbering || isFinishing || isDestroyed
+        session.runOnDocument { pdf ->
+            val read = try {
+                readPlacements(pdf as PdfFile, wanted, READ_CHUNK_MS)
+            } catch (e: Throwable) {
+                // Under old numbers a page may be gone: that's no failure, and the new layout is on its way.
+                Log.w(TAG, "reading pages failed", e)
+                runOnUiThread { if (!stale()) layoutFailed() }
+                return@runOnDocument
+            }
+            runOnUiThread {
+                if (stale()) return@runOnUiThread
+                pagesRead(into.fill(read))
+                then()
+            }
+        }
+    }
+
+    /** UI thread. [fresh] pages are known now: whatever waited for one of them goes on. */
+    private fun pagesRead(fresh: Set<Int>) {
+        pages.viewport?.page?.let { here ->
+            if (here in fresh) {
+                // On show before it was read (see publishPenMapping): placed properly now.
+                fitPagesAgain()
+                pageArrived(here)
+            } else {
+                val beside = listOf(here + 1, here - 1).filter { it in fresh }
+                if (beside.isNotEmpty()) {
+                    if (trimMargins && !restWaiting) beside.forEach { measure(it) }
+                    pages.readyAhead()
+                }
+            }
+        }
+        if (turnWaiting != NO_PAGE) turnNow(waited = true)
+        if (jumpWaiting in fresh) jumpTo(jumpWaiting)
+    }
+
+    /** Whether the pages either side of the one on show are read: a finger pushing a zoomed page past its edge turns to one at once. */
+    private fun neighboursRead(): Boolean {
+        val here = pages.viewport?.page ?: return true
+        return listOf(here + 1, here - 1).all { it !in pageSizes.indices || geometry.knows(it) }
     }
 
     /**
@@ -775,6 +956,8 @@ class WritingActivity : Activity() {
             findActionsOnResume.clear()
             actions.forEach { it() }
             if (jumpWaiting != NO_PAGE) jumpTo(jumpWaiting)
+            if (turnWaiting != NO_PAGE) turnNow(waited = true)
+            offerRotationWhenIdle()
         }
         if (showPending) retryShowWhenIdle()
         // A sync app may have changed the file while the screen was away (spec §7.4).
@@ -823,7 +1006,7 @@ class WritingActivity : Activity() {
      */
     private fun fitBoxes(): List<Box>? {
         if (!trimMargins) return null
-        return List(pageSizes.size) { printedAreas[it]?.box ?: Box(0f, 0f, pageSizes[it].w, pageSizes[it].h) }
+        return geometry.boxes(printedAreas.mapValues { it.value.box })
     }
 
     /**
@@ -862,8 +1045,9 @@ class WritingActivity : Activity() {
      */
     private fun measureAround(page: Int) {
         if (!trimMargins) return
-        // The page on show first: the worker answers in order, and it's the one in view.
-        for (p in listOf(page, page + 1, page - 1)) if (p in pageSizes.indices) measure(p)
+        // The page on show first: the worker answers in order, and it's the one in view. Its
+        // neighbours not before it has a picture (readRestOfPages), nor before they're read (pagesRead).
+        for (p in if (restWaiting) listOf(page) else listOf(page, page + 1, page - 1)) if (geometry.knows(p)) measure(p)
     }
 
     private fun measure(page: Int) {
@@ -910,7 +1094,7 @@ class WritingActivity : Activity() {
      * other page takes it at the next page turn.
      */
     private fun printedAreaFound(page: Int, turnedAs: Affine, inkVersion: Int, box: Box?) {
-        // The page turned since: layOutPages dropped this one and has asked again.
+        // The page turned since: layOutTurned dropped this one and has asked again.
         if (page !in pdfToDisplay.indices || pdfToDisplay[page] != turnedAs) return
         measuring -= page
         measuredOnce += page
@@ -941,7 +1125,7 @@ class WritingActivity : Activity() {
     // (PageView.keepZoom) would snap back to the whole page as its measure came in. It takes
     // its box at the next turn instead (PageView.refitLater).
     private fun mayRefitShownPage() =
-        trimMargins && shownPageUntouched && !pen.isWriting && !screenPenDown && (pages.viewport?.zoom ?: 1f) <= 1.05f
+        trimMargins && shownPageUntouched && !nibDown && (pages.viewport?.zoom ?: 1f) <= 1.05f
 
     /**
      * UI thread. Fits the page on show to its new box, if it still may be: returns false, and
@@ -958,6 +1142,13 @@ class WritingActivity : Activity() {
     private fun publishPenMapping() {
         val v = pages.viewport ?: return
         if (displayToPdf.isEmpty()) return
+        // Everything that turns a page waits until it's read, so this shouldn't happen. But ink
+        // placed by a guess would be saved in the wrong spot: the pen writes nowhere until it is (pagesRead).
+        if (!geometry.knows(v.page)) {
+            Log.w(TAG, "page ${v.page + 1} is on show before it was read: the pen waits")
+            penMapping = null
+            return
+        }
         penMapping = PenMapping(v.page, v.pageToScreen().inverse().then(displayToPdf[v.page]), laidOutNumbering)
     }
 
@@ -971,7 +1162,7 @@ class WritingActivity : Activity() {
 
     /**
      * A finished pen stroke, on Onyx's thread. What it does depends on the tool it got at
-     * touch-down. Ink goes into the journal straight away (spec §7.3). The page isn't redrawn:
+     * touch-down. Ink is queued for journaling immediately. The page isn't redrawn:
      * Onyx's ink stays on screen, and the page view keeps its own copy of the stroke for
      * whenever it redraws ([write]). Redrawing here used to pause fast-ink and cut off the next
      * stroke (owner's first writing session).
@@ -1013,7 +1204,7 @@ class WritingActivity : Activity() {
 
     /**
      * A pen or highlighter stroke, `[x, y, rawPressure]` in screen pixels, recorded as ink: into
-     * the journal straight away, then onto the page view's own copy. Any thread.
+     * the journal queue, then onto the page view's own copy. Any thread.
      *
      * The page view only draws itself again for it when the panel is showing the view, that is
      * when Onyx isn't drawing the ink (asked on the UI thread, where fast-ink is paused and
@@ -1065,40 +1256,70 @@ class WritingActivity : Activity() {
 
     /**
      * UI thread. Button 2 pressed with the pen already close, then dragged: the pen never
-     * reported a touch, so neither Onyx nor the screen saw a stroke ([HoverErase]). Nothing
-     * was drawn, so a miss needs no wipe.
+     * reported a touch, so neither Onyx nor the screen saw a stroke ([HoverErase]). It's placed
+     * with the view as it was when it began. A miss needs a wipe only if the trail was drawn.
      */
     private fun onHoverEraseTrail(points: List<FloatArray>) {
+        pen.endHoverErase()
+        layer.clearHoverTrail()
+        barTouches.penLifted(penSeenAt)
+        if (!pen.drawsInk && toolState.fastInkOn()) resumeFastInkSoon()
         // Hover events come whether fast-ink is paused or not: no erase under the old numbers.
         if (pageChangeUnderWay) {
             Log.i(TAG, "hover erase dropped: a page change is under way")
             return
         }
-        val (page, screenToPdf) = penMapping ?: return
+        val (page, screenToPdf, numberedUnder) = hoverEraseMapping ?: return
         Log.i(TAG, "stroke page=$page tool=${Tool.ERASER} button=${PenButton.ERASER_END} points=${points.size} (button pressed while hovering)")
-        erase(page, points.map { screenToPdf.map(Pt(it[0], it[1])) }, hoverEraseNumbering, wipeIfMissed = false)
+        erase(page, points.map { screenToPdf.map(Pt(it[0], it[1])) }, numberedUnder, wipeIfMissed = hoverEraseDrawn)
+    }
+
+    /** UI thread. The pen touched after all: Onyx or the screen has the stroke, and what was drawn of the hover trail goes once the pen rests. */
+    private fun onHoverEraseDropped(points: List<FloatArray>) {
+        pen.endHoverErase()
+        layer.clearHoverTrail()
+        val (page, screenToPdf, numberedUnder) = hoverEraseMapping ?: return
+        if (!hoverEraseDrawn || page != pages.viewport?.page || numberedUnder != laidOutNumbering) return
+        noteErased(page, listOfNotNull(boxAround(points.map { screenToPdf.map(Pt(it[0], it[1])) })))
+        showAfterErasing()
     }
 
     /**
      * Removes what the [trail] (PDF space) touched once the pen has lifted (plan decision 5).
      * The page is then redrawn without it, which also wipes the grey trail. If nothing was
-     * hit, no change comes, so the trail is wiped straight away. One drawn before a page was
-     * added or removed ([numberedUnder] is older) removes nothing (DocumentSession.erase).
+     * hit, no change comes, but the trail is wiped all the same. Either way it's shown once the
+     * eraser rests ([showAfterErasing]). One drawn before a page was added or removed
+     * ([numberedUnder] is older) removes nothing (DocumentSession.erase).
      */
     private fun erase(page: Int, trail: List<Pt>, numberedUnder: Int, wipeIfMissed: Boolean = true) {
         val started = SystemClock.uptimeMillis()
-        session.erase(page, trail, numberedUnder) { hits ->
-            Log.i(TAG, "erase page=$page hits=$hits ms=${SystemClock.uptimeMillis() - started}")
+        session.erase(page, trail, numberedUnder) { removed ->
+            Log.i(TAG, "erase page=$page hits=${removed.size} ms=${SystemClock.uptimeMillis() - started}")
             // Posted before the PageChanged that follows a hit, so it's marked in time.
             runOnUiThread {
-                if (hits > 0) {
-                    eraseSettle.erased(SystemClock.uptimeMillis())
-                    expectRedraw(page)
-                } else if (wipeIfMissed) {
-                    showWithoutFastInk()
+                if (removed.isEmpty() && !wipeIfMissed) return@runOnUiThread
+                // The page was left, or renumbered, since: the show that brought wiped the trail.
+                if (page != pages.viewport?.page || numberedUnder != laidOutNumbering) {
+                    if (removed.isNotEmpty()) redrawWhenChanged += page
+                    return@runOnUiThread
                 }
+                noteErased(page, removed + listOfNotNull(boxAround(trail)))
+                // Not expectRedraw: that is for changes the erases' own refresh doesn't cover.
+                if (removed.isNotEmpty()) redrawWhenChanged += page
+                showAfterErasing()
             }
         }
+    }
+
+    /**
+     * UI thread. The page on show, [page], is to lose what's in [areas] (PDF space): strokes
+     * erased, and the eraser's trail. If something else was still to be shown when the run
+     * began, the run ends in a refresh of the whole page, not just of its own area.
+     */
+    private fun noteErased(page: Int, areas: List<Box>) {
+        val othersToShow = !eraseSettle.running && (showPending || page in redrawWhenChanged || !pages.pictureUpToDate())
+        eraseSettle.erased(SystemClock.uptimeMillis(), page, areas)
+        if (othersToShow) eraseSettle.otherChange()
     }
 
     /** Any thread. The items a lasso [loop] (PDF space) picks up become the selection. */
@@ -1141,9 +1362,11 @@ class WritingActivity : Activity() {
         val page = pages.viewport?.page ?: return
         if (page == shownPage) return
         shownPage = page
+        turnWaiting = NO_PAGE
         if (jumpWaiting != NO_PAGE) forgetJump()
         letGoOfAll()
         pageArrived(page)
+        readAround(page)
     }
 
     /** UI thread. Lets go of the selection and cancels an armed paste, if there's either. */
@@ -1275,12 +1498,20 @@ class WritingActivity : Activity() {
             val choice = screenStrokeChoice
             val tool = choice.tool
             Log.i(TAG, "stroke page=$page tool=$tool button=$button points=${points.size} (traced, fast-ink off)")
-            val pdf by lazy { points.map { screenToPdf.map(Pt(it[0], it[1])) } }
             when (tool) {
-                // Written in the moment before fast-ink came back, say just after letting go of
-                // a selection: ink like any other, recorded the way an Onyx stroke is.
-                Tool.PEN, Tool.HIGHLIGHTER -> write(page, screenToPdf, choice, points, numberedUnder)
-                Tool.ERASER -> erase(page, pdf, numberedUnder)
+                // The stroke that let go of a selection, or one in the moment before fast-ink came
+                // back: ink like any other, recorded the way an Onyx stroke is. Except one wholly
+                // beside the page, where Onyx takes no ink: it would add an undo step nobody can see.
+                Tool.PEN, Tool.HIGHLIGHTER -> {
+                    val size = pageSizes[page]
+                    val screenToDisplay = screenToPdf.then(pdfToDisplay[page])
+                    val onPage = points.any {
+                        val at = screenToDisplay.map(Pt(it[0], it[1]))
+                        at.x in 0f..size.w && at.y in 0f..size.h
+                    }
+                    if (onPage) write(page, screenToPdf, choice, points, numberedUnder)
+                }
+                Tool.ERASER -> erase(page, points.map { screenToPdf.map(Pt(it[0], it[1])) }, numberedUnder)
                 Tool.LASSO -> lasso(page, screenToPdf, points, numberedUnder)
                 Tool.SNIP -> Unit // the snip tool never traces: the layer has its rectangle
             }
@@ -1393,7 +1624,10 @@ class WritingActivity : Activity() {
             screenStrokeMapping = penMapping // with its numbering
             handler.removeCallbacks(retryShow)
         }
-        if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) screenPenDown = false
+        if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
+            screenPenDown = false
+            barTouches.penLifted(e.eventTime)
+        }
         val frame = pages.frame()
         val used = frame != null && layer.onPen(e, hoverButton, frame)
         if (m == MotionEvent.ACTION_UP || m == MotionEvent.ACTION_CANCEL) {
@@ -1414,13 +1648,14 @@ class WritingActivity : Activity() {
      */
     private fun expectRedraw(page: Int) {
         redrawWhenChanged += page
+        eraseSettle.otherChange()
     }
 
     /** The strip's magnifier, or a tap on the query in the find bar: asks for the words to find. */
     private fun askForFind() {
         // Not before the document is on screen, not over another window (a style popup, the page menu),
         // and not while fingers are zooming or moving the page.
-        if (!documentShown || dialogOpen || pen.isWriting || screenPenDown || fingerGesture || pageChangeUnderWay) return
+        if (!documentShown || dialogOpen || nibDown || fingerGesture || pageChangeUnderWay) return
         windowOpened()
         val input = EditText(this).apply {
             textSize = 22f
@@ -1591,7 +1826,7 @@ class WritingActivity : Activity() {
         if (find !== search || findClosing != whileClosing || isFinishing || isDestroyed) return
         if (!resumed) {
             findActionsOnResume += { whenFindIdle(search, whileClosing, action) }
-        } else if (pen.isWriting || screenPenDown || pageChangeUnderWay || fingerGesture || dialogOpen) {
+        } else if (nibDown || pageChangeUnderWay || fingerGesture || dialogOpen) {
             handler.postDelayed({ whenFindIdle(search, whileClosing, action) }, SHOW_PAUSE_MS)
         } else action()
     }
@@ -1605,7 +1840,7 @@ class WritingActivity : Activity() {
     }
 
     private fun stepFind(delta: Int) {
-        if (!resumed || findClosing || pen.isWriting || screenPenDown || pageChangeUnderWay ||
+        if (!resumed || findClosing || nibDown || pageChangeUnderWay ||
             fingerGesture || dialogOpen
         ) return
         val search = find ?: return
@@ -1631,8 +1866,19 @@ class WritingActivity : Activity() {
         }
     }
 
+    /** Goes to [page]: at once if it has been read, or else as soon as it is ([pagesRead]) and the pen is up. */
+    private fun goToPage(page: Int) {
+        if (!geometry.knows(page)) return jumpTo(page)
+        turnWaiting = NO_PAGE
+        forgetJump()
+        pages.goTo(page)
+        showWithoutFastInk()
+    }
+
     private fun jumpTo(page: Int) {
+        turnWaiting = NO_PAGE
         jumpWaiting = page
+        if (!geometry.knows(page)) return readAround(page) // pagesRead comes back here
         if (pages.readyFor(page)) jumpNow.run()
         else handler.postDelayed(jumpNow, JUMP_WAIT_MS)
     }
@@ -1675,8 +1921,7 @@ class WritingActivity : Activity() {
         windowOpened()
         showPagePad(this, current = v.page, pageCount = pageCount, onDismiss = { windowClosed() }) { page ->
             Log.i(TAG, "go to page ${page + 1}")
-            pages.goTo(page)
-            showWithoutFastInk()
+            goToPage(page)
         }
     }
 
@@ -1764,14 +2009,33 @@ class WritingActivity : Activity() {
     }
 
     /**
+     * [offerRotation], if it's still due, once every page has been read: it goes by most of
+     * them. The owner may be writing by then, so it waits for the pen, the fingers and any window.
+     */
+    private fun offerRotationWhenIdle() {
+        handler.removeCallbacks(offerWhenIdle)
+        if (!rotationOfferDue || !geometry.complete || !resumed || isFinishing || isDestroyed) return // onResume tries again
+        val screen = resources.displayMetrics
+        if (!RotateOffer.shouldOffer(pageSizes, screen.widthPixels, screen.heightPixels, openedBefore = false)) {
+            rotationOfferDue = false
+            return
+        }
+        if (busy()) {
+            handler.postDelayed(offerWhenIdle, SHOW_RETRY_IDLE_MS)
+            return
+        }
+        rotationOfferDue = false
+        offerRotation()
+    }
+
+    /**
      * A deck of sideways slides, opened for the first time with the tablet upright: offers to
      * rotate all its pages (RotateOffer), once. Whatever the answer, the file now counts as
-     * opened, so it isn't asked again. Not while another question is open (a damaged file's):
-     * then it isn't asked at all, and Rotate all pages is under ⋯ as ever.
+     * opened, so it isn't asked again. Not if another question was open as the pages came up (a
+     * damaged file's), nor once the owner has rotated a page: then it isn't asked at all, and
+     * Rotate all pages is under ⋯ as ever.
      */
-    private fun offerRotation(openedBefore: Boolean) {
-        val screen = resources.displayMetrics
-        if (dialogOpen || pageChangeUnderWay || isFinishing || isDestroyed || !RotateOffer.shouldOffer(pageSizes, screen.widthPixels, screen.heightPixels, openedBefore)) return
+    private fun offerRotation() {
         lastPages.set(path, pages.viewport?.page ?: 0, pageCount)
         Log.i(TAG, "offering to rotate all pages")
         val dialog = AlertDialog.Builder(this)
@@ -1789,6 +2053,7 @@ class WritingActivity : Activity() {
         if (pageChangeUnderWay) return
         val here = pages.viewport?.page ?: return
         letGoOfAll()
+        rotationOfferDue = false
         val turning = if (all) (0 until pageCount).toList() else listOf(here)
         Log.i(TAG, "rotate ${if (all) "all $pageCount pages" else "page ${here + 1}"}")
         turning.forEach { expectRedraw(it) }
@@ -1878,7 +2143,7 @@ class WritingActivity : Activity() {
         val why = when {
             pageChangeUnderWay -> "a page change is under way"
             !documentShown -> "the pages aren't laid out yet"
-            pen.isWriting || screenPenDown -> "the pen is down"
+            nibDown -> "the pen is down"
             fingerGesture -> "fingers are moving the page"
             else -> null
         }
@@ -1921,7 +2186,7 @@ class WritingActivity : Activity() {
 
     /**
      * The session added or removed a page and saved: every page after it has a new number.
-     * Everything kept by page number is forgotten, every page is read and laid out again, and
+     * Everything kept by page number is forgotten, the pages are read and laid out again, and
      * [showPage] is shown. Only then may anything name a page again. UI thread.
      */
     private fun pagesRenumbered(showPage: Int) {
@@ -1935,6 +2200,7 @@ class WritingActivity : Activity() {
         redrawWhenChanged.clear()
         goToWhenChanged = NO_PAGE
         writtenPages.clear()
+        turnWaiting = NO_PAGE
         shownPageAdded = false
         // The layout below arrives at showPage itself (layOutPages calls pageArrived): set as
         // shown now, so the viewport changing doesn't arrive at it a second time.
@@ -1943,7 +2209,6 @@ class WritingActivity : Activity() {
         layOutPages(startPage = showPage) {
             pageChangeUnderWay = false
             Log.i(TAG, "pages laid out again: ${pageCount} pages, page ${(pages.viewport?.page ?: 0) + 1} on show")
-            findWrittenPages()
             showWithoutFastInk()
         }
     }
@@ -1961,17 +2226,26 @@ class WritingActivity : Activity() {
 
     /**
      * Which pages have writing, for the progress line's ticks: one pass over the document on
-     * the worker, which decodes nothing (PdfPages.hasOwnItems). After opening.
+     * the worker, which decodes nothing (PdfPages.hasOwnItems). After opening, once every page's
+     * size is read, and in short stretches like that ([readNextPages]). The line is drawn once, at the end.
      */
-    private fun findWrittenPages() {
+    private fun findWrittenPages(from: Int = 0) {
+        if (isFinishing || isDestroyed) return
         val askedUnder = numbering
         session.runOnDocument { pdf ->
             val started = SystemClock.uptimeMillis()
-            val found = (0 until pdf.pageCount).filter { pdf.hasOwnItems(it) }
-            Log.i(TAG, "written pages n=${found.size} of ${pdf.pageCount} ms=${SystemClock.uptimeMillis() - started}")
+            val count = pdf.pageCount
+            val found = ArrayList<Int>()
+            var next = from
+            while (next < count && (next == from || SystemClock.uptimeMillis() - started < READ_CHUNK_MS)) {
+                if (pdf.hasOwnItems(next)) found += next
+                next++
+            }
             runOnUiThread {
                 if (askedUnder != numbering) return@runOnUiThread // the renumbering asks again
                 writtenPages += found
+                if (next < count) return@runOnUiThread findWrittenPages(next)
+                Log.i(TAG, "written pages n=${writtenPages.size} of $count")
                 showProgressIfSafe()
             }
         }
@@ -2003,15 +2277,50 @@ class WritingActivity : Activity() {
         // An undo made just before a page change: no turn now, the renumbering shows its own page.
         if (pageChangeUnderWay) return
         Log.i(TAG, "go to page ${target + 1}: the undo or redo changed it")
-        pages.goTo(target)
-        showWithoutFastInk()
+        goToPage(target)
     }
 
     private fun turn(forward: Boolean) {
         if (pageChangeUnderWay) return
         Log.i(TAG, "turn forward=$forward")
-        if (pages.turn(forward)) showTurnedPage()
+        val here = pages.viewport?.page ?: return
+        // Pressed again while an earlier press waits for its page to be read: one further.
+        val from = if (turnWaiting != NO_PAGE) turnWaiting else here
+        val to = if (forward) from + 1 else from - 1
+        if (to !in 0 until pageCount) return
+        turnWaiting = to
+        turnNow(waited = false)
     }
+
+    /**
+     * Turns to [turnWaiting], page by page as if each had been pressed for, once every page on the
+     * way has been read ([pagesRead] calls this again). Nearly always that's at once. If it
+     * [waited], the owner may have started something since: then not before that's over, or in the background.
+     */
+    private fun turnNow(waited: Boolean) {
+        val to = turnWaiting
+        val here = pages.viewport?.page ?: return
+        if (to == NO_PAGE) return
+        geometry.firstUnreadBetween(here, to)?.let {
+            if (!waited) forgetJump() // the latest of the two asked for is the one that counts
+            return readAround(it)
+        }
+        handler.removeCallbacks(turnWhenIdle)
+        if (waited) {
+            if (!resumed) return // onResume tries again
+            if (busy()) {
+                handler.postDelayed(turnWhenIdle, SHOW_PAUSE_MS)
+                return
+            }
+        }
+        turnWaiting = NO_PAGE
+        var turned = false
+        repeat(abs(to - here)) { turned = pages.turn(forward = to > here) || turned }
+        if (turned) showTurnedPage()
+    }
+
+    /** The pen or fingers are on the page, a window is over it, or pages are being renumbered: the page mustn't change by itself. */
+    private fun busy() = nibDown || fingerGesture || dialogOpen || pageChangeUnderWay
 
     /**
      * Shows the page just turned to. Still zoomed in (PageView.keepZoom), its sharp patch is
@@ -2035,17 +2344,16 @@ class WritingActivity : Activity() {
 
     /** Holding ‹ or ›: the first or the last page, with one refresh. Not while the pen is down: the stroke would land on the new page. */
     private fun goToEnd(first: Boolean) {
-        if (!documentShown || pen.isWriting || screenPenDown || pageChangeUnderWay) return
+        if (!documentShown || nibDown || pageChangeUnderWay) return
         val target = if (first) 0 else pageCount - 1
         if (pages.viewport?.page == target) return
         Log.i(TAG, "held arrow: go to page ${target + 1}")
-        pages.goTo(target)
-        showWithoutFastInk()
+        goToPage(target)
     }
 
     /** The Fit button: the whole page again, with one refresh. */
     private fun fitPage() {
-        if (pen.isWriting || screenPenDown) return
+        if (nibDown) return
         Log.i(TAG, "fit")
         if (pages.fitPage()) showWithoutFastInk()
     }
@@ -2058,6 +2366,7 @@ class WritingActivity : Activity() {
         if (pen.isWriting) {
             Log.i(TAG, "show skipped: pen is down")
             showPending = true
+            eraseSettle.otherChange()
             // The pen may have lifted while this was being decided, too late for its lift to see it.
             if (!pen.isWriting) retryShowWhenIdle()
             return
@@ -2086,11 +2395,52 @@ class WritingActivity : Activity() {
      * stroke begun meanwhile puts it off until the pen has lifted and rested, as for any show.
      */
     private fun showAfterErasing() {
-        val wait = eraseSettle.waitMs(SystemClock.uptimeMillis(), eraserHeld())
-        if (wait <= 0) return showWithoutFastInk()
+        val now = SystemClock.uptimeMillis()
+        var wait = eraseSettle.waitMs(now, eraserHeld())
+        // The eraser rests, but the page isn't drawn without the last strokes yet: shown now, they'd
+        // come back for a moment and take a second refresh to go.
+        if (wait <= 0 && eraseSettle.running && !erasedPageReady() && !eraseSettle.overdue(now)) wait = EraseSettle.CHECK_MS
+        if (wait <= 0) return showErased()
         showPending = true
         handler.removeCallbacks(retryShow)
         handler.postDelayed(retryShow, wait)
+    }
+
+    /** The page view's own picture has every erase in it, and every stroke written since. UI thread. */
+    private fun erasedPageReady(): Boolean =
+        pages.viewport?.page !in redrawWhenChanged && pages.pictureUpToDate() && !pages.hasUndrawnStrokes
+
+    /**
+     * Shows the page after a run of erases by refreshing only the area it touched, as Find does
+     * between two hits on a page ([refreshFind]). The whole page is refreshed instead whenever that
+     * might not be enough: no run, something else to show as well, or a picture that never came.
+     */
+    private fun showErased() {
+        // Nor before a stroke just lifted has been handed over: a pause then could lose it.
+        if (nibDown || pen.strokeComing) {
+            showPending = true
+            // As in showWithoutFastInk: the lift may have come too soon to see this.
+            if (!pen.isWriting) retryShowWhenIdle()
+            return
+        }
+        val dirty = if (erasedPageReady() && !cleanRefreshHeld && !findFirstShowPending && jumpWaiting == NO_PAGE) erasedOnScreen() else null
+        if (dirty == null) return showWithoutFastInk()
+        showPending = false
+        eraseSettle.shown()
+        handler.removeCallbacks(retryShow)
+        Log.i(TAG, "show: pause fast-ink, refresh what was erased $dirty")
+        pen.pause()
+        PanelRefresh.area(pages, dirty)
+        pages.penHandler = screenPen // as in showWithoutFastInk: a stroke begun in the pause is kept
+        resumeFastInkSoon()
+    }
+
+    /** Where the run of erases is on screen, at today's zoom and place; null if it can't be told, or needs the whole page. */
+    private fun erasedOnScreen(): Rect? {
+        val page = pages.viewport?.page ?: return null
+        if (!geometry.knows(page)) return null
+        val area = eraseSettle.areaOn(page) ?: return null
+        return pages.hitScreenRect(listOf(area.mapped(pdfToDisplay[page])))
     }
 
     /** Any thread. Starts (or restarts) the wait before a skipped show runs. */
@@ -2107,6 +2457,7 @@ class WritingActivity : Activity() {
      * pauses fast-ink comes through here or redraws the page view itself.
      */
     private fun pausePenAndRedraw() {
+        eraseSettle.otherChange()
         pen.pause()
         pages.invalidate()
         showProgressIfSafe() // a tick held back while fast-ink was on
@@ -2117,7 +2468,7 @@ class WritingActivity : Activity() {
             choose(tool)
             return
         }
-        if (pen.isWriting || screenPenDown || dialogOpen || pageChangeUnderWay) return
+        if (nibDown || dialogOpen || pageChangeUnderWay) return
         val kind = if (tool == Tool.PEN) StrokeKind.PEN else StrokeKind.HIGHLIGHTER
         windowOpened()
         showStylePopup(this, toolButtons.getValue(tool), kind, toolState.sizeFor(kind), toolState.colourFor(kind),
@@ -2229,7 +2580,7 @@ class WritingActivity : Activity() {
             android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> false
             else -> return super.onKeyDown(keyCode, event)
         }
-        if (event.repeatCount == 0 && documentShown && !pen.isWriting && !screenPenDown) turn(forward)
+        if (event.repeatCount == 0 && documentShown && !nibDown) turn(forward)
         return true // taken, so the system's volume panel doesn't open over the page
     }
 
@@ -2238,6 +2589,11 @@ class WritingActivity : Activity() {
 
     @Deprecated("Logged for the leave timings; then the usual back.")
     override fun onBackPressed() {
+        // A selection goes first, as a tap outside it would: Back again closes Find or leaves.
+        if (toolState.hasSelection) {
+            letGoOfAll()
+            return
+        }
         if (find != null) {
             closeFindWhenIdle()
             return
@@ -2257,6 +2613,8 @@ class WritingActivity : Activity() {
         resumed = false
         val start = SystemClock.uptimeMillis()
         handler.removeCallbacks(jumpNow)
+        handler.removeCallbacks(turnWhenIdle)
+        handler.removeCallbacks(offerWhenIdle)
         // Nothing may turn fast-ink back on in the background; onResume starts it afresh.
         handler.removeCallbacks(retryShow)
         handler.removeCallbacks(resumeFastInk)
@@ -2265,6 +2623,7 @@ class WritingActivity : Activity() {
         // A reload still waiting for the pen: coming back looks at the file again (onResume).
         handler.removeCallbacks(retryReload)
         reloadWanted = false
+        pages.cancelHoverErase()
         pen.off()
         // The page view's picture may lack the latest strokes ([write]). The screen can stay
         // in view after this (the tablet going to sleep, another window on top), so draw them.
@@ -2298,6 +2657,11 @@ class WritingActivity : Activity() {
                 Log.w(TAG, "the Continue picture couldn't be made", e) // the row then shows the name alone
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::pages.isInitialized) pages.trimMemory()
     }
 
     override fun onDestroy() {
@@ -2389,10 +2753,13 @@ class WritingActivity : Activity() {
             SessionEvent.NeedsRepairDecision -> askAboutRepair()
             is SessionEvent.Replayed -> toast("Recovered ${event.count} change(s) that hadn't been saved.")
             // A page that turned has a new size and place on screen: lay the pages out again first.
-            is SessionEvent.InkRedrawn -> pages.pageChanged(event.page) // drawn again if it's showing
+            is SessionEvent.InkRedrawn -> {
+                eraseSettle.otherChange()
+                pages.pageChanged(event.page) // drawn again if it's showing
+            }
             is SessionEvent.PageChanged -> if (event.rotated) {
                 closeFind(refresh = false)
-                layOutPages(turned = event.pages) { pagesChanged(event.pages) }
+                layOutTurned(event.pages) { pagesChanged(event.pages) }
             } else pagesChanged(event.pages)
             is SessionEvent.HistoryChanged -> {
                 undoButton.isEnabled = event.canUndo
@@ -2460,7 +2827,7 @@ class WritingActivity : Activity() {
     /** A tap on "Not saved": why, in full. Nothing happens on a tap on the file's name. */
     private fun explainNotSaving() {
         val why = notSaving ?: return
-        if (dialogOpen || pen.isWriting || screenPenDown) return
+        if (dialogOpen || nibDown) return
         val dialog = AlertDialog.Builder(this)
             .setTitle("Not saved")
             .setMessage(why)
@@ -2523,6 +2890,13 @@ class WritingActivity : Activity() {
         const val SHOW_PAUSE_MS = 150L
         const val JUMP_WAIT_MS = 300L
         const val FIRST_ANSWER_WAIT_MS = 200L
+
+        /** The rest of the pages are read this long after a layout at the latest, picture or not (see restWaiting). */
+        private const val REST_WAIT_MS = 1500L
+
+        /** One stretch of reading pages in the background: at most this many, and none begun after this long, so nothing waits long behind it. */
+        private const val READ_CHUNK_PAGES = 16
+        private const val READ_CHUNK_MS = 30L
 
         /** How long the pen must rest before a show skipped while writing is tried again. */
         const val SHOW_RETRY_IDLE_MS = 500L

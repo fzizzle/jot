@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
+    <configuration>
+        <verify-metadata>true</verify-metadata>
+        <verify-signatures>false</verify-signatures>
+        <!-- Pin the entire SDK repository, including POMs and Gradle module metadata.
+             Other groups resolve separately from their usual HTTPS repositories. -->
+        <trusted-artifacts>
+            <trust group="^(?!(com\.onyx\.android\.sdk|pub\.devrel|com\.tencent)$).+" regex="true"/>
+        </trusted-artifacts>
+    </configuration>
+    <components>
+        <component group="pub.devrel" name="easypermissions" version="0.2.1">
+            <artifact name="easypermissions-0.2.1.aar">
+                <sha256 value="e3d55b1e3a5a233412c3f395b77d13e81054086ec7aee03d153bc5fcd213da2a"/>
+            </artifact>
+            <artifact name="easypermissions-0.2.1.pom">
+                <sha256 value="407367f033b8690d28481fb0bc45c035e64bb884a8ae1a7841a269fa7a34d13b"/>
+            </artifact>
+        </component>
+        <component group="com.tencent" name="mmkv" version="1.0.19">
+            <artifact name="mmkv-1.0.19.aar">
+                <sha256 value="cc6992ece80cac4f95430b940f42e3745a48010239af356e5fa05797a8ae41a4"/>
+            </artifact>
+            <artifact name="mmkv-1.0.19.pom">
+                <sha256 value="64dd2113e654253625b1128d9f5daaa64f500157db828bba8cdd94393936712c"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-base" version="1.8.10">
+            <artifact name="onyxsdk-base-1.8.10.aar">
+                <sha256 value="89bedfc14fcae82ff4d01c2edf453e3854cf42b3c2d5a8336b1837143f1635ec"/>
+            </artifact>
+            <artifact name="onyxsdk-base-1.8.10.module">
+                <sha256 value="7d4b0d316bb32e8a485d02f8b77e925e7b53d7ec4fc4f7fadd0bba233cdb500f"/>
+            </artifact>
+            <artifact name="onyxsdk-base-1.8.10.pom">
+                <sha256 value="2e12135337edf1ae04528bac9296388aaf4b45e1ac4b1f7f042c1b58a07ae979"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-baselite" version="1.1.2">
+            <artifact name="onyxsdk-baselite-1.1.2.aar">
+                <sha256 value="9af223aff0a549d89f01fc087774806a6077ee70385244d057dd48eb2d6b91ba"/>
+            </artifact>
+            <artifact name="onyxsdk-baselite-1.1.2.module">
+                <sha256 value="3a539154014b44df157bce0f303e7098edac21e9c7749ecec8190ebc41f4413a"/>
+            </artifact>
+            <artifact name="onyxsdk-baselite-1.1.2.pom">
+                <sha256 value="4cd8c0162340662b802c71e7e37bce216f277a270b3066640d250dd750beac3f"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-commons-io" version="2.5">
+            <artifact name="onyxsdk-commons-io-2.5.aar">
+                <sha256 value="06d82ebe2179023648cff198ff8bc3cef058d0bb5d8e43b5f5cb0d44b7443813"/>
+            </artifact>
+            <artifact name="onyxsdk-commons-io-2.5.pom">
+                <sha256 value="6505d6e323786045742cdc1e27f7a6fb8a64f76ad1cf2d6c32de57f3113e6e98"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-device" version="1.3.7">
+            <artifact name="onyxsdk-device-1.3.7.aar">
+                <sha256 value="d313a58f2f5acaf8ac4b4879bedf7e3b2f9f9fea10a1c51be0a9cb5c01c44895"/>
+            </artifact>
+            <artifact name="onyxsdk-device-1.3.7.module">
+                <sha256 value="d8c95d535febf2615c2920749809d8b0b76597abf7c9da8af0f25911496caf66"/>
+            </artifact>
+            <artifact name="onyxsdk-device-1.3.7.pom">
+                <sha256 value="5aa1e41045395700a3f7dbdcb1920dc0d7ac860b8330f860825aae3a1be48f6d"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-geometry" version="1.1.8">
+            <artifact name="onyxsdk-geometry-1.1.8.aar">
+                <sha256 value="b95b15d3719f8458fbf2c4948dcbbc81b642c15775b240e1d689d8a182476c2c"/>
+            </artifact>
+            <artifact name="onyxsdk-geometry-1.1.8.module">
+                <sha256 value="aac4a89b8ddc36bb6ed536d3aeb1c03357d4e6b587e27245cabe2dc8bb3079f6"/>
+            </artifact>
+            <artifact name="onyxsdk-geometry-1.1.8.pom">
+                <sha256 value="b05030e5cf40588f12ecb6beeb958178edd471ba6b29346852c76b09f5ffdd79"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-pen" version="1.5.9">
+            <artifact name="onyxsdk-pen-1.5.9.aar">
+                <sha256 value="bca72b453ab1abd323aa8f16a241937e6199731657855b850c7f2c9c15054ce0"/>
+            </artifact>
+            <artifact name="onyxsdk-pen-1.5.9.module">
+                <sha256 value="c917c024de53596823902530bbe08d33eef987ea33579a687dbec66dd3781bba"/>
+            </artifact>
+            <artifact name="onyxsdk-pen-1.5.9.pom">
+                <sha256 value="5a6fce635b33316639e679fb8358d94eab8b581e1c2b4878312531b2d38bba6d"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-penbrush" version="1.1.2">
+            <artifact name="onyxsdk-penbrush-1.1.2.aar">
+                <sha256 value="319e0b29cbadfb76886424d0898baa2ee7f29b0e2e4407cae50777392f007ff1"/>
+            </artifact>
+            <artifact name="onyxsdk-penbrush-1.1.2.module">
+                <sha256 value="c221e6e864930952f25419971ad0c4690a7ef4ba6142b703992c131abd3c2b6f"/>
+            </artifact>
+            <artifact name="onyxsdk-penbrush-1.1.2.pom">
+                <sha256 value="305aca90fc87d6e4061fe39de5eac84abe541b90c3a54fa5ca567ab630eba579"/>
+            </artifact>
+        </component>
+        <component group="com.onyx.android.sdk" name="onyxsdk-pennative" version="1.0.5">
+            <artifact name="onyxsdk-pennative-1.0.5.aar">
+                <sha256 value="44923b7fcd983bb9ea5139635d9f578c1c621c5dc4a1a0e38cfc0e66e2107d9e"/>
+            </artifact>
+            <artifact name="onyxsdk-pennative-1.0.5.pom">
+                <sha256 value="f16286ee18f5b30bd71519d3347dfe1811d5e1dbd1018ba9b0e5ffea93bfb2dd"/>
+            </artifact>
+        </component>
+    </components>
+</verification-metadata>

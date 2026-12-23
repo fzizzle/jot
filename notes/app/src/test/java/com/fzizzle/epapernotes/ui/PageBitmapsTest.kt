@@ -91,6 +91,21 @@ class PageBitmapsTest {
         assertEquals(emptyList<String>(), back)
     }
 
+    @Test fun trimmingKeepsVisiblePageAndAccountsForFreedBytes() {
+        val back = mutableListOf<String>()
+        val c = cache(12, back)
+        c.put(1, 100, "aaaa")
+        c.put(2, 100, "bbbb")
+        c.put(3, 100, "cccc")
+        c.keepOnly(2)
+        c.put(4, 100, "12345678")
+        assertEquals(listOf("aaaa", "cccc"), back)
+        assertEquals("bbbb", c.get(2, 100))
+        c.keepOnly(null)
+        assertNull(c.anyFor(2))
+        assertEquals(4, back.size)
+    }
+
     @Test fun clearHandsEveryPictureBack() {
         val back = mutableListOf<String>()
         val cache = PageBitmaps<String>(100, { 10 }) { back += it }

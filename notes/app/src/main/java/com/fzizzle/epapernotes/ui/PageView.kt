@@ -57,7 +57,20 @@ class PageView(context: Context) : View(context) {
 
     /** Button 2 pressed while hovering close, then dragged: an eraser trail in view pixels ([HoverErase]). */
     var onHoverEraseTrail: (List<FloatArray>) -> Unit = {}
-    private val hoverErase = HoverErase()
+
+    /** Each point of that trail as it comes; `first` where one begins. */
+    var onHoverEraseMove: (x: Float, y: Float, first: Boolean) -> Unit = { _, _, _ -> }
+
+    /** A real touch took over from that trail, which erases nothing: what was drawn of it is to be wiped. */
+    var onHoverEraseDropped: (List<FloatArray>) -> Unit = {}
+    private val hoverErase = HoverErase { x, y, first -> onHoverEraseMove(x, y, first) }
+    val hoverErasing: Boolean get() = hoverErase.inContact
+
+    /** Leaving the document can interrupt a press without delivering a hover exit. */
+    fun cancelHoverErase() {
+        hoverErase.cancel()
+        selectionLayer?.clearHoverTrail()
+    }
 
     /**
      * While set, pen events go here instead of being ignored. Set only while fast-ink is off
@@ -522,6 +535,10 @@ class PageView(context: Context) : View(context) {
         if (token == quietPatchToken) quietPatchToken = NO_QUIET_PATCH else sharpPatchComing = false
     }
 
+    fun trimMemory() {
+        bitmaps.keepOnly(viewport?.page)
+    }
+
     // True once the document has been left ([release]). UI thread.
     private var released = false
 
@@ -533,6 +550,7 @@ class PageView(context: Context) : View(context) {
      */
     fun release() {
         released = true
+        ink.clear()
         removeCallbacks(whenPenRests)
         awaitedRenders.clear()
         dropPatch()
@@ -758,6 +776,15 @@ class PageView(context: Context) : View(context) {
         patchToken++
         quietPatchToken = NO_QUIET_PATCH
         sharpPatchComing = false
+    }
+
+    /** True when the page on show has every change so far in its picture, and no sharper one is on its way. UI thread. */
+    fun pictureUpToDate(): Boolean {
+        val v = viewport ?: return false
+        if (sharpPatchComing) return false
+        if (patchCovers(v.page)) return true
+        val have = bitmaps.get(v.page, renderWidth(v, v.page)) ?: return false
+        return !ink.isStale(v.page, have.version)
     }
 
     /** True when a sharp patch from since [page]'s last change lies over it. */
@@ -1052,7 +1079,7 @@ class PageView(context: Context) : View(context) {
         val m = event.actionMasked
         if (isPen(event)) penSeenAt = event.eventTime
         if (m == MotionEvent.ACTION_DOWN && isPen(event)) {
-            hoverErase.cancel() // a real touch: Onyx's eraser or the screen has this one
+            hoverErase.cancel()?.let(onHoverEraseDropped) // a real touch: Onyx's eraser or the screen has this one
             onStylusDown(penButtonOf(event))
         }
         return super.dispatchTouchEvent(event)

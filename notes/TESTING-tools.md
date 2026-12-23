@@ -12,8 +12,8 @@ How the tools work now:
 - **Snip**: drag a rectangle over the page. The tool then goes back to what you had, and **Paste** appears. Tap Paste, then tap the page: the snip lands centred and selected. Paste stays, so you can paste again.
 - **⋯** menu: **Rotate this page** and **Rotate all pages** (clockwise). Zoom resets to fit after a rotation.
 
-- [ ] **T1. Erasing.** Hold button 2 and drag over a pen stroke, a highlighter stroke, and (after T5) a pasted snip. Do they go when the pen lifts? Does it erase only while the button is held, and write ink when it isn't?
-- [ ] **T2. Lasso.** Hold button 1 and circle some strokes: is the loop thin and grey, and are the right things selected? Let go of the button and write: is the next stroke normal ink? Also try the strip's Lasso button.
+- [ ] **T1. Erasing.** Erase five words with button 2, then write straight away. Repeat ten times. Try pressing the button both before approaching the screen and close to it. Look for a trail before lift, no more than one flash per run and no lost writing. Try missing all the ink, crossing one end of a long stroke, touching a highlight and erasing a pasted snip. Check for stray marks at both ends, including when zoomed or rotated.
+- [ ] **T2. Lasso.** Hold button 1 and circle a word. Move it, release the button and write outside the box. Repeat 20 times and check that every first stroke starts where the nib landed. Then dismiss 20 selections with a tap and check for dots. Try a short accent, Back, a highlighter stroke and a second loop with the strip's Lasso tool.
 - [ ] **T3. Move and resize.** Drag a selection by its middle, then by a corner. Does resizing feel right, and is the grey preview enough to aim with?
 - [ ] **T4. Copy and paste.** Select, tap Copy, go to another page (and a rotated one, after T8), tap Paste, tap the page. Does it land centred and selected? Paste again: does it work more than once?
 - [ ] **T5. Snip.** Tap Snip, drag a rectangle over part of a slide, tap Paste, tap the page. Is the pasted picture sharp enough? Did the tool go back after the snip?
@@ -21,12 +21,12 @@ How the tools work now:
 - [ ] **T7. Undo and redo through a mix.** Do some strokes, an erase, a move and a rotation, then Undo all the way back and Redo all the way forward. Are the buttons grey at the ends? If you undo something done on another page, does the view jump there?
 - [ ] **T8. Rotation.** In ⋯ try **Rotate this page**, then **Rotate all pages**. Does the ink turn with the page, and does the view fit afterwards? Then open the file in Boox's own reader: rotated there too, with ink in place?
 - [ ] **T9. Safety.** Erase or move something, then within 2 seconds swipe the app away from recent apps. Reopen: is the change there?
-- [ ] **T10. Anything odd.** Grey trails left behind, flashing, slowness, buttons, messages.
+- [ ] **T10. Toolbar.** Write across the top line for two minutes with a hand against the strip. Try resting a finger on Undo or a page arrow until after the pen lifts. No stroke should be cut short, undone or moved to another page. Tap a different tool immediately after lift. It should work on the first tap. Repeat with Find open.
 
 ## Things to watch
 
 - Does the selection follow the pen smoothly while you drag? Fast-ink is paused then, and the preview uses ordinary e-ink updates, so it may lag.
-- A stroke started within about 0.15 s after letting go of a selection may not draw. Does it happen in real use?
+- After a selection, a mark shorter than about 2 mm in both directions counts as a tap. Do any intended marks disappear?
 - After a quick erase and then writing straight away, the page refresh comes about half a second after the pen rests. Is that OK?
 - Any grey trail (erase or lasso) that stays behind after the pen lifts.
 - The strip in portrait and in landscape: all buttons visible and easy to hit?

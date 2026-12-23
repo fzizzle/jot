@@ -12,6 +12,12 @@ class DocumentFindTest {
         assertEquals(listOf(3, 4, 0, 1, 2), find.pageOrder())
         assertEquals((0..4).toList(), DocumentFind("x", 0, 5).pageOrder())
     }
+    @Test fun hugePageOrderIsLazyAndWrapsWithoutOverflow() {
+        val order = DocumentFind("x", Int.MAX_VALUE - 1, Int.MAX_VALUE).pageOrder()
+        assertEquals(listOf(Int.MAX_VALUE - 1, 0, 1), order.take(3))
+        assertEquals(Int.MAX_VALUE - 2, order.last())
+    }
+
     @Test fun firstHitOnOrAfterStartPageBecomesActive() {
         assertEquals(FindHit(3, hits(2).first()), find.addPageHits(3, hits(2)))
         assertEquals(0, find.snapshot().currentIndex)

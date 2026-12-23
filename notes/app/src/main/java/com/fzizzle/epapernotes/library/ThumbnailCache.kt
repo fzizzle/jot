@@ -35,7 +35,19 @@ fun thumbWidthPx(pageWidth: Float, pageHeight: Float): Int {
  */
 class ThumbnailCache(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
 
-    fun fileFor(pdf: PdfEntry): File = File(dir, "${hashOf(pdf)}-${pdf.size}-${pdf.modified}.png")
+    /** Held while anything is written or swept: the last loader's job in hand can overlap a new loader's. */
+    private val writing = Any()
+
+    /**
+     * The versions (`<size>-<modified>`) kept of each file, by path hash, so a write finds the
+     * older ones without reading the folder, which holds three files for every PDF of the
+     * library. Read from the folder at the first write; null until then. It may name files
+     * that have gone since (Refresh, or Android emptying the cache): deleting those does
+     * nothing. Guarded by [writing].
+     */
+    private var versions: HashMap<String, Set<String>>? = null
+
+    fun fileFor(pdf: PdfEntry): File = fileOf(hashOf(pdf), versionOf(pdf), PICTURE)
 
     /**
      * The file if it exists. It can vanish before it is opened (a newer version's [store]
@@ -45,32 +57,41 @@ class ThumbnailCache(private val dir: File, private val clock: () -> Long = Syst
 
     /**
      * Writes through a unique temp file so a half-written PNG is never read and two stores at
-     * once can't mix; drops older versions. Also records the path in `<hash>.path` so
-     * [pruneMissing] can tell when the PDF is gone.
+     * once can't mix; drops the file's other versions, pictures and facts.
      */
-    fun store(pdf: PdfEntry, png: ByteArray) {
-        dir.mkdirs()
-        val target = fileFor(pdf)
-        val hash = hashOf(pdf)
-        if (!publish(target, png)) return
-        publish(File(dir, "$hash.path"), pathOf(pdf).toByteArray())
-        // This file's older versions only. Names, not File objects: the cache folder holds
-        // hundreds of files, and this runs for every thumbnail made.
-        dir.list { _, name -> name.startsWith("$hash-") && name != target.name && name != factsFileFor(pdf).name }
-            ?.forEach { File(dir, it).delete() }
-    }
+    fun store(pdf: PdfEntry, png: ByteArray) = keep(pdf, PICTURE, png)
 
     /** Where [pdf]'s facts are kept: beside its thumbnail, under the same name, so a changed file has none. */
-    private fun factsFileFor(pdf: PdfEntry): File = File(dir, "${hashOf(pdf)}-${pdf.size}-${pdf.modified}.facts")
+    private fun factsFileFor(pdf: PdfEntry): File = fileOf(hashOf(pdf), versionOf(pdf), FACTS)
 
     /**
-     * Keeps [facts] for this version of [pdf]. Call it after [store], which sweeps everything
-     * kept for the file's older versions (and would sweep this too).
+     * Keeps [facts] for this version of [pdf], with or without a thumbnail (the list view makes
+     * none), and drops the file's other versions as [store] does.
      */
-    fun storeFacts(pdf: PdfEntry, facts: PdfFacts) {
+    fun storeFacts(pdf: PdfEntry, facts: PdfFacts) = keep(pdf, FACTS, facts.encode().toByteArray())
+
+    private fun keep(pdf: PdfEntry, kind: String, bytes: ByteArray) = synchronized(writing) {
         dir.mkdirs()
-        publish(factsFileFor(pdf), facts.encode().toByteArray())
+        val hash = hashOf(pdf)
+        val version = versionOf(pdf)
+        if (!publish(fileOf(hash, version, kind), bytes)) return
+        // The PDF's path, so pruneMissing can tell when it's gone. Always the same for a hash.
+        val path = File(dir, "$hash.path")
+        if (!path.isFile) publish(path, pathOf(pdf).toByteArray())
+        val older = versionsKept().put(hash, setOf(version)).orEmpty() - version
+        older.forEach { fileOf(hash, it, PICTURE).delete(); fileOf(hash, it, FACTS).delete() }
     }
+
+    /** Under [writing]. */
+    private fun versionsKept(): HashMap<String, Set<String>> = versions ?: HashMap<String, Set<String>>().also { found ->
+        for (name in dir.list().orEmpty()) {
+            if (!name.endsWith(PICTURE) && !name.endsWith(FACTS)) continue
+            found.merge(name.substringBefore('-'), setOf(name.substringAfter('-').substringBeforeLast('.'))) { a, b -> a + b }
+        }
+        versions = found
+    }
+
+    private fun fileOf(hash: String, version: String, kind: String) = File(dir, "$hash-$version$kind")
 
     /** The facts kept for this version of [pdf], or null: none yet, or unreadable. */
     fun facts(pdf: PdfEntry): PdfFacts? = try {
@@ -99,7 +120,7 @@ class ThumbnailCache(private val dir: File, private val clock: () -> Long = Syst
      * card that's out can't be found, but it isn't gone: its thumbnail is kept, or one start
      * of the app without the card would cost every thumbnail of the card's PDFs.
      */
-    fun pruneMissing(exists: (File) -> Boolean = File::isFile, storageIn: (File) -> Boolean = { true }) {
+    fun pruneMissing(exists: (File) -> Boolean = File::isFile, storageIn: (File) -> Boolean = { true }): Unit = synchronized(writing) {
         val stamp = File(dir, STAMP)
         val now = clock()
         val last = stamp.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
@@ -114,19 +135,24 @@ class ThumbnailCache(private val dir: File, private val clock: () -> Long = Syst
         }
         for (f in files) {
             val name = f.name
-            if ((name.endsWith(".png") || name.endsWith(".facts")) && name.substringBefore('-') !in live) f.delete()
+            if ((name.endsWith(PICTURE) || name.endsWith(FACTS)) && name.substringBefore('-') !in live) f.delete()
             else if (name.endsWith(".tmp") && now - f.lastModified() > HOUR_MS) f.delete()
         }
+        versions = null // read afresh at the next write
         stamp.writeText(now.toString())
     }
 
     private companion object {
         const val STAMP = ".last-prune"
+        const val PICTURE = ".png"
+        const val FACTS = ".facts"
         const val HOUR_MS = 60 * 60 * 1000L
         const val DAY_MS = 24 * 60 * 60 * 1000L
 
         // Normalized absolute path, not canonical, so keys match the rest of the app (ruling L3).
         fun pathOf(pdf: PdfEntry): String = pdf.file.normalize().absolutePath
+
+        fun versionOf(pdf: PdfEntry) = "${pdf.size}-${pdf.modified}"
 
         fun hashOf(pdf: PdfEntry): String =
             MessageDigest.getInstance("SHA-256")
