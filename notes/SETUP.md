@@ -11,7 +11,7 @@ What the build needs, how it was installed on the first computer, and the one th
 | Android SDK: `build-tools;35.0.0` | 35.0.0 | Packs the app. |
 | Android SDK: `platform-tools` | any recent | Gives `adb`, which talks to the tablet. |
 | Gradle | 8.11.1 | Not installed by hand: `notes/gradlew` downloads it the first time. |
-| Internet on first build | | Gradle fetches MuPDF from `maven.ghostscript.com` and the Onyx pen SDK from `repo.boox.com` (plain HTTP; the build file allows it). |
+| Internet on first build | | Gradle fetches MuPDF from `maven.ghostscript.com` and the Onyx pen SDK from `repo.boox.com` over HTTPS. Both builds restrict Boox to the SDK and two legacy dependencies. Check any SDK upgrade against the vendor’s HTTPS downloads before updating the SHA-256 entries in each project’s `gradle/verification-metadata.xml`. |
 
 No root or admin rights are needed. Everything can live in the home folder.
 

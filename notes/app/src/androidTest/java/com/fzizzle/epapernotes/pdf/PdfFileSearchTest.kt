@@ -45,6 +45,16 @@ class PdfFileSearchTest {
             assertEquals(3, it.searchPage(0, "ion", 3).size)
         }
     }
+    @Test fun earlyExitLeavesNativeTextUsableForTheNextSearch() {
+        PdfFile.open(TestPdfs.withText(dir, listOf(listOf("aaaa", "Résumé", "heat", "transfer")))).use {
+            repeat(3) { _ ->
+                assertEquals(1, it.searchPage(0, "a", 1).size)
+                assertEquals(1, it.searchPage(0, "resume").size)
+                assertEquals(2, it.searchPage(0, "heat transfer").single().size)
+            }
+        }
+    }
+
     @Test fun blankQueryAndImageOnlyPageReturnEmpty() {
         val scan = TestPdfs.imageOnly(dir)
         val doc = com.artifex.mupdf.fitz.Document.openDocument(scan.path)

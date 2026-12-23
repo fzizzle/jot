@@ -1,5 +1,6 @@
 package com.fzizzle.epapernotes.ui
 
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
@@ -8,6 +9,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
+import com.fzizzle.epapernotes.library.FirstUndone
 import com.fzizzle.epapernotes.library.PdfEntry
 import com.fzizzle.epapernotes.library.PdfFacts
 import com.fzizzle.epapernotes.library.ThumbnailCache
@@ -46,7 +48,8 @@ class ThumbnailLoader(
     private val lock = Object()
 
     // All guarded by lock.
-    private var folder: List<PdfEntry> = emptyList()
+    /** The folder's PDFs still to go into the disk cache. Whatever takes keys out of [done] calls its again(). */
+    private val folder = FirstUndone<PdfEntry> { key(it) in done }
     private var onScreen: List<PdfEntry> = emptyList()
     /**
      * The PDFs of the whole library, to draw ahead ([drawAhead]), and what that pass has done
@@ -103,11 +106,14 @@ class ThumbnailLoader(
             if (memory.get(key) != null) continue
             // A Refresh may be dropping this one: never read it then, and never put back a
             // picture read before a drop finished (see dropGeneration).
-            val generation = synchronized(lock) { if (key in dropping) null else dropGeneration } ?: continue
+            val generation = synchronized(lock) {
+                if (stopped) return read
+                if (key in dropping) null else dropGeneration
+            } ?: continue
             val facts = cache.facts(pdf) ?: continue
             val bitmap = cache.cached(pdf)?.let { BitmapFactory.decodeFile(it.path, SMALL) }?.takeIf { it.height <= OLD_MAX_HEIGHT_PX } ?: continue
             synchronized(lock) {
-                if (dropGeneration != generation) return@synchronized
+                if (stopped || dropGeneration != generation) return@synchronized
                 factsInMemory[key] = facts
                 memory.put(key, bitmap)
                 read++
@@ -126,9 +132,12 @@ class ThumbnailLoader(
     /** Main thread. What's known of [pdf] (PdfFacts), from memory only; it comes with the thumbnail ([onReady]). */
     fun factsFor(pdf: PdfEntry): PdfFacts? = factsInMemory[key(pdf)]
 
-    /** Main thread: the folder on show, and the PDFs whose tiles are on screen now. */
+    /**
+     * Main thread: the folder on show, and the PDFs whose tiles are on screen now. Give the
+     * same [folder] list while the folder is unchanged: a new one is looked through from its top.
+     */
     fun show(folder: List<PdfEntry>, onScreen: List<PdfEntry>) = synchronized(lock) {
-        this.folder = folder
+        this.folder.show(folder)
         this.onScreen = onScreen
         this.factsWanted = emptyList()
         lock.notifyAll()
@@ -140,7 +149,7 @@ class ThumbnailLoader(
      * [onFacts] for each. No pictures are made meanwhile.
      */
     fun showFacts(pdfs: List<PdfEntry>) = synchronized(lock) {
-        folder = emptyList()
+        folder.show(emptyList())
         onScreen = emptyList()
         factsWanted = pdfs
         lock.notifyAll()
@@ -183,9 +192,32 @@ class ThumbnailLoader(
         lock.notifyAll()
     }
 
-    /** Ends the thread after the PDF in hand, if any. */
+    /**
+     * Memory is short: lets go of the pictures that aren't on a tile now. They come back from
+     * the disk cache when their tiles are next on screen. The ones on screen are kept: their
+     * tiles hold them anyway, so dropping them would free nothing, and reading them again would
+     * draw every tile again on the panel. Never recycled, as a tile may still draw one.
+     */
+    fun trimMemory() = synchronized(lock) {
+        val shown = onScreen.mapTo(HashSet()) { key(it) }
+        memory.snapshot().keys.forEach { if (it !in shown) memory.remove(it) }
+    }
+
+    /** How much memory the pictures take: for tests. */
+    internal val memoryBytes get() = memory.size()
+
+    /**
+     * For good: ends the thread after the PDF in hand, if any, and lets go of every picture
+     * and list now, whoever still holds the loader. Nothing goes into memory after this.
+     */
     fun stop() = synchronized(lock) {
         stopped = true
+        memory.evictAll()
+        factsInMemory.clear()
+        folder.show(emptyList())
+        onScreen = emptyList()
+        factsWanted = emptyList()
+        ahead = null
         lock.notifyAll()
     }
 
@@ -247,6 +279,7 @@ class ThumbnailLoader(
                         synchronized(lock) { done += key(pdf); failed -= key(pdf) }
                     }
                     synchronized(lock) {
+                        folder.again() // some are no longer done
                         (job.now + job.later).forEach { dropping -= key(it) }
                         dropGeneration++
                     }
@@ -266,7 +299,7 @@ class ThumbnailLoader(
         }
         onScreen.firstOrNull { memory.get(key(it)) == null && key(it) !in failed }?.let { return Show(it) }
         factsWanted.firstOrNull { factsInMemory[key(it)] == null && key(it) !in failed }?.let { return Facts(it) }
-        folder.firstOrNull { key(it) !in done }?.let { return Store(it) }
+        folder.first()?.let { return Store(it) }
         if (ahead != null) return Ahead
         return null
     }
@@ -302,9 +335,12 @@ class ThumbnailLoader(
         }
         finished(key, ok = true)
         if (bitmap == null) return
-        // A rendering put its facts in already; one read from the cache brings the cached ones.
-        if (decoded != null && cachedFacts != null) factsInMemory[key] = cachedFacts
-        memory.put(key, bitmap)
+        synchronized(lock) {
+            if (stopped) return
+            // A rendering put its facts in already; one read from the cache brings the cached ones.
+            if (decoded != null && cachedFacts != null) factsInMemory[key] = cachedFacts
+            memory.put(key, bitmap)
+        }
         tell(pdf, bitmap)
     }
 
@@ -352,7 +388,10 @@ class ThumbnailLoader(
             synchronized(lock) { failed += key } // not asked again this session
             return
         }
-        factsInMemory[key] = facts
+        synchronized(lock) {
+            if (stopped) return
+            factsInMemory[key] = facts
+        }
         main.post { if (!synchronized(lock) { stopped }) onFacts(pdf) }
     }
 
@@ -399,7 +438,7 @@ class ThumbnailLoader(
             facts = factsOf(it, pdf) // while the file is open
             picture
         }
-        facts?.let { factsInMemory[key(pdf)] = it }
+        if (forScreen) synchronized(lock) { if (!stopped) facts?.let { factsInMemory[key(pdf)] = it } }
         var storeStart = 0L
         try {
             try {
@@ -409,7 +448,7 @@ class ThumbnailLoader(
                 val png = ByteArrayOutputStream().also { full.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
                 storeStart = SystemClock.uptimeMillis()
                 cache.store(pdf, png)
-                facts?.let { cache.storeFacts(pdf, it) } // after the thumbnail: storing that sweeps the file's older versions
+                facts?.let { cache.storeFacts(pdf, it) }
             } catch (e: Exception) {
                 Log.w(TAG, "thumbnail ${pdf.name} not cached: ${e.message}")
             }
@@ -422,20 +461,29 @@ class ThumbnailLoader(
 
     private fun key(pdf: PdfEntry) = "${pdf.file.path}|${pdf.size}|${pdf.modified}"
 
-    private companion object {
-        const val TAG = "Notes"
-        const val MEMORY_BYTES = 40 * 1024 * 1024
+    companion object {
+        /**
+         * Whether onTrimMemory's [level] says memory is short. Not when the app has merely gone
+         * out of sight (UI_HIDDEN): that comes with every look at another app, and scrolling on
+         * afterwards would show grey tiles for nothing.
+         */
+        @Suppress("DEPRECATION") // the RUNNING levels: Android 14 stopped sending them, the tablet's may not have
+        fun memoryIsShort(level: Int): Boolean =
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+
+        private const val TAG = "Notes"
+        private const val MEMORY_BYTES = 40 * 1024 * 1024
         /** How many already-cached PDFs the drawing ahead passes over in one turn before letting other work in. */
-        const val AHEAD_SKIPS_PER_TURN = 50
+        private const val AHEAD_SKIPS_PER_TURN = 50
         /**
          * The tallest cached thumbnail still used: the height limit before thumbnails were made
          * smaller (300 by at most 450). Those are kept until their file changes, not drawn again;
          * only one from before there was any limit at all is too tall.
          */
-        const val OLD_MAX_HEIGHT_PX = 450
+        private const val OLD_MAX_HEIGHT_PX = 450
         /** How many pages are looked at for the owner's writing: past this a file just counts as having none. */
-        const val INK_PAGES_LOOKED_AT = 300
+        private const val INK_PAGES_LOOKED_AT = 300
         /** 16-bit colour: half the memory, and at thumbnail size on e-ink it looks the same. */
-        val SMALL = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        private val SMALL = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
     }
 }

@@ -218,6 +218,39 @@ class ThumbnailLoaderTest {
         assertEquals(false, loader.waitingOnScreen())
     }
 
+    /** Switched off: whoever still holds the loader, its pictures are let go, and none come back. */
+    @Test fun stoppingLetsGoOfThePictures() {
+        val a = cachedEntry("a.pdf")
+        loader.show(listOf(a), onScreen = listOf(a))
+        assertNotNull(next().second)
+        assertTrue(loader.memoryBytes > 0)
+        loader.stop()
+        assertEquals(0, loader.memoryBytes)
+        assertEquals(null, loader.bitmapFor(a))
+        assertEquals(0, loader.warm(listOf(a), budgetMs = 1000)) // a listing under way when it was stopped
+        assertEquals(0, loader.memoryBytes)
+        assertNotNull(cache.cached(a)) // the disk cache stays, for when they're switched on again
+    }
+
+    /** Memory is short: the picture on a tile stays (and isn't drawn again), the others go and can come back. */
+    @Test fun trimmingKeepsOnlyThePicturesOnScreen() {
+        val shown = cachedEntry("a.pdf")
+        val scrolledAway = cachedEntry("b.pdf")
+        loader.show(listOf(shown, scrolledAway), onScreen = listOf(shown, scrolledAway))
+        next(); next()
+        loader.show(listOf(shown, scrolledAway), onScreen = listOf(shown))
+        val before = loader.bitmapFor(shown)
+        val dropped = loader.bitmapFor(scrolledAway)!!
+        loader.trimMemory()
+        assertTrue(before === loader.bitmapFor(shown))
+        assertEquals(null, loader.bitmapFor(scrolledAway))
+        assertEquals(false, dropped.isRecycled) // a tile may still be drawing it
+        assertEquals(null, answers.poll(300, TimeUnit.MILLISECONDS))
+        loader.show(listOf(shown, scrolledAway), onScreen = listOf(scrolledAway))
+        assertEquals(scrolledAway, next().first)
+        assertEquals(0, loader.draws)
+    }
+
     @Test fun warmStopsAtItsBudget() {
         loader.pause()
         val a = cachedEntry("a.pdf")

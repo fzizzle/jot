@@ -235,6 +235,10 @@ class PdfFileItemsTest {
                 pdf.apply(AddItems(page, listOf(wobbly("s$page", 100f))))
             }
             for (page in 1..6) assertEquals(pdf.readItems(page), pdf.items(page))
+            // The first page's ID set was evicted. A progress scan and replay still
+            // recognise its ink without adding a duplicate.
+            assertTrue(pdf.hasOwnItems(0))
+            pdf.apply(AddItems(0, listOf(wobbly("d", 250f))))
             check(pdf, ids)
 
             pdf.saveTo(out)

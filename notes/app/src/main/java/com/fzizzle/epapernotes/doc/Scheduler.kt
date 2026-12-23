@@ -37,8 +37,7 @@ class WorkerScheduler(
     }
     private val pending = mutableMapOf<String, ScheduledFuture<*>>()
 
-    // Work posted after the document has closed (a late pen callback, say) is dropped rather
-    // than crashing the app. Anything that matters is already in the journal by then.
+    // Ignore work posted after shutdown. The journal writer handles late strokes separately.
     override fun post(task: () -> Unit) {
         try {
             executor.execute(reporting(task))

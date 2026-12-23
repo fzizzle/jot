@@ -117,6 +117,104 @@ class ThumbnailCacheTest {
         assertTrue(dir.list()!!.none { it.endsWith(".facts") })
     }
 
+    // ---- Facts with no thumbnail beside them (the list view draws no pictures)
+
+    @Test fun factsWithNoThumbnailOutliveThePrune() {
+        val live = real("live.pdf")
+        cache.storeFacts(live, PdfFacts(3, true))
+        cache.pruneMissing()
+        assertEquals(PdfFacts(3, true), cache.facts(live))
+    }
+
+    @Test fun pruneRemovesFactsWithNoThumbnailOnceTheFileIsGone() {
+        val gone = real("gone.pdf")
+        cache.storeFacts(gone, PdfFacts(3, true))
+        gone.file.delete()
+        cache.pruneMissing()
+        assertNull(cache.facts(gone))
+        assertTrue(dir.list()!!.none { it.endsWith(".path") || it.endsWith(".facts") })
+    }
+
+    @Test fun factsAloneSweepTheOlderVersion() {
+        val old = pdf("/s/a.pdf", 10, 5)
+        val new = pdf("/s/a.pdf", 12, 7)
+        cache.store(old, byteArrayOf(1))
+        cache.storeFacts(old, PdfFacts(3, false))
+        cache.storeFacts(new, PdfFacts(4, false))
+        assertNull(cache.cached(old))
+        assertNull(cache.facts(old))
+        assertEquals(PdfFacts(4, false), cache.facts(new))
+    }
+
+    @Test fun factsKeepTheThumbnailOfTheSameVersion() {
+        val a = pdf("/s/a.pdf")
+        cache.store(a, byteArrayOf(1))
+        cache.storeFacts(a, PdfFacts(3, false))
+        cache.storeFacts(a, PdfFacts(3, true))
+        assertTrue(cache.cached(a) != null)
+    }
+
+    // ---- The folder is read once, not for every thumbnail
+
+    /** Counts how often the cache folder is read. */
+    private class CountedDir(dir: File) : File(dir.path) {
+        var reads = 0
+        override fun list(): Array<String>? { reads++; return super.list() }
+        override fun list(filter: java.io.FilenameFilter?): Array<String>? { reads++; return super.list(filter) }
+        override fun listFiles(): Array<File>? { reads++; return super.listFiles() }
+    }
+
+    @Test fun storingManyReadsTheFolderOnce() {
+        val counted = CountedDir(dir)
+        val cache = ThumbnailCache(counted) { now }
+        repeat(50) {
+            cache.store(pdf("/s/$it.pdf"), byteArrayOf(1))
+            cache.storeFacts(pdf("/s/$it.pdf"), PdfFacts(1, false))
+        }
+        assertTrue("read ${counted.reads} times", counted.reads <= 1)
+    }
+
+    /** Versions left by an earlier run of the app, more than one of them, are swept too. */
+    @Test fun versionsFromAnEarlierRunAreSwept() {
+        val old = pdf("/s/a.pdf", 10, 5)
+        cache.store(old, byteArrayOf(1))
+        cache.storeFacts(old, PdfFacts(1, false))
+        val older = File(dir, cache.fileFor(pdf("/s/a.pdf", 9, 4)).name).apply { writeBytes(byteArrayOf(1)) }
+        val other = pdf("/s/b.pdf")
+        cache.store(other, byteArrayOf(1))
+
+        val restarted = ThumbnailCache(dir) { now }
+        val new = pdf("/s/a.pdf", 12, 7)
+        restarted.store(new, byteArrayOf(2))
+        assertNull(restarted.cached(old))
+        assertNull(restarted.facts(old))
+        assertFalse(older.exists())
+        assertTrue(restarted.cached(new) != null)
+        assertTrue(restarted.cached(other) != null)
+    }
+
+    /** Each new version sweeps the one before, going back to an earlier one included. */
+    @Test fun aFilePutBackAsItWasIsKept() {
+        val a = pdf("/s/a.pdf", 10, 5)
+        val b = pdf("/s/a.pdf", 12, 7)
+        cache.store(a, byteArrayOf(1))
+        cache.store(b, byteArrayOf(2))
+        cache.store(a, byteArrayOf(3))
+        assertTrue(cache.cached(a) != null)
+        assertNull(cache.cached(b))
+    }
+
+    /** Android may empty the app's cache folder at any time. */
+    @Test fun theFolderEmptiedMeanwhileIsFilledAgain() {
+        val a = pdf("/s/a.pdf")
+        cache.store(a, byteArrayOf(1))
+        dir.deleteRecursively()
+        assertNull(cache.cached(a))
+        cache.store(a, byteArrayOf(1))
+        assertTrue(cache.cached(a) != null)
+        assertTrue(dir.list()!!.any { it.endsWith(".path") })
+    }
+
     @Test fun pruneKeepsLiveOnes() {
         val live = real("live.pdf")
         val gone = real("gone.pdf")

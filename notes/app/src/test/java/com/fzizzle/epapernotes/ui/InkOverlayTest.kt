@@ -11,6 +11,18 @@ import org.junit.Test
 class InkOverlayTest {
     private fun stroke(n: Int) = Stroke(StrokeKind.PEN, listOf(StrokePoint(n.toFloat(), 0f, 0.5f)))
 
+    @Test fun leavingWrittenPagesReleasesPointsAndKeepsVersionsForLateStrokes() {
+        val ink = InkOverlay()
+        repeat(100) { page ->
+            repeat(200) { ink.add(page, stroke(it)) }
+            ink.left(page)
+        }
+        assertEquals(0, (0 until 100).sumOf { ink.count(it) })
+        assertEquals(200, ink.version(42))
+        ink.add(42, stroke(999))
+        assertEquals(listOf(stroke(999)), ink.newerThan(42, 200))
+    }
+
     @Test fun nothingWrittenNothingToDraw() {
         val ink = InkOverlay()
         assertEquals(0, ink.version(3))
@@ -76,7 +88,7 @@ class InkOverlayTest {
         // Leaving the page drops what no rendering asked for from now on can lack.
         ink.left(0)
         assertEquals(3, ink.version(0))
-        assertEquals(listOf(stroke(2)), ink.newerThan(0, 0))
+        assertTrue(ink.newerThan(0, 0).isEmpty())
     }
 
     /** How many strokes a rendering lacks: what decides when a full page is worth rendering afresh. */
@@ -89,11 +101,11 @@ class InkOverlayTest {
         assertEquals(2, ink.count(0))
         assertEquals(1, ink.count(0, sinceVersion = 1))
         assertEquals(1, ink.count(1))
-        // After a change and leaving, the strokes from before the change are no longer held.
+        // Leaving drops the points on this page only.
         ink.changed(0)
         ink.add(0, stroke(4))
         ink.left(0)
-        assertEquals(1, ink.count(0))
+        assertEquals(0, ink.count(0))
         assertEquals(1, ink.count(1))
     }
 

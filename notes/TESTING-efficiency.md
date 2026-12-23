@@ -5,15 +5,15 @@ For the [efficiency plan](../docs/superpowers/plans/2026-11-12-efficiency.md). T
 ## E1. A run of erases (decision 1)
 
 1. Write five short words. Hold button 2 and erase them one after another, without long pauses.
-   - **Expected:** the erased words stay on screen while you go, then all go in one refresh when you let the button go or lift the pen away. With the button held on and on, a refresh comes anyway about three seconds after the first erase, once the erase in hand is finished.
+   - Look for a thin grey trail as you move. The words should disappear together when you release the button or lift the pen away. If you keep holding the button, expect a refresh about three seconds after the first erase, once the pen is up and the picture is ready.
 2. Erase one word alone and lift the pen away.
-   - **Expected:** it goes about half a second later.
+   - The word and trail should disappear about half a second later. Watch the opposite corner of the page for a flash. Try missing the word entirely and check that the trail clears.
 3. Erase a word and carry straight on writing.
    - **Expected:** the new writing is drawn as you write and is kept. The erased word goes once you pause.
 4. Do the same with the eraser from the strip, not the button.
    - **Expected:** each erase is shown about half a second after it, or together if you erase faster than that.
 
-**Tell me:** is one refresh at the end better than one per erase, or do you miss seeing each word go at once? Is three seconds too long?
+Check whether the trail follows the nib and whether the refresh leaves any old ink behind. Repeat after zooming in and after rotating the page. A page change or an Undo during the run can still refresh the full page.
 
 ## E2. Autosave after ten seconds (decision 2)
 

@@ -34,6 +34,14 @@ class DocumentSessionDeviceTest {
         var opened: PdfFile? = null
         val session = DocumentSession(pdf, journals, { PdfFile.open(it, inMemory).also { f -> opened = f } }, scheduler, { events += it })
 
+        /** The app is killed: no save, no close, queued work dropped. Its hold on the file ends too, as with the process. */
+        fun kill() {
+            scheduler.killNow()
+            Thread.sleep(200)
+            session.abandonForTest()
+            opened?.close()
+        }
+
         fun waitFor(timeoutMs: Long = 6000, check: () -> Boolean) {
             val end = System.currentTimeMillis() + timeoutMs
             while (!check()) {
@@ -49,15 +57,11 @@ class DocumentSessionDeviceTest {
         val pdf = TestPdfs.blank(dir)
         val first = Run(pdf, journals).apply { session.start() }
         first.session.addStroke(0, line)
-        // The app is killed: no save, no close. Queued work is dropped.
-        first.scheduler.killNow()
-        Thread.sleep(200)
-        first.opened?.close()
+        first.kill()
         assertEquals(0, strokesIn(pdf))
 
         val second = Run(pdf, journals).apply { session.start() }
-        // The killed session never closed, so the new one first waits out its turn (15 s).
-        second.waitFor(timeoutMs = 25_000) { second.events.contains(SessionEvent.Replayed(1)) }
+        second.waitFor { second.events.contains(SessionEvent.Replayed(1)) }
         second.session.saveNow()
         second.waitFor { second.events.contains(SessionEvent.Saved) }
         second.session.close()
@@ -77,15 +81,11 @@ class DocumentSessionDeviceTest {
         first.session.erase(0, listOf(Pt(200f, 290f), Pt(200f, 310f)))
         val journal = ChangeJournal.forDocument(journals, pdf)
         first.waitFor { journal.read()!!.changes.singleOrNull() is RemoveItems }
-        // The app is killed: no save, no close.
-        first.scheduler.killNow()
-        Thread.sleep(200)
-        first.opened?.close()
+        first.kill()
         assertEquals(1, strokesIn(pdf))
 
         val second = Run(pdf, journals).apply { session.start() }
-        // The killed session never closed, so the new one first waits out its turn (15 s).
-        second.waitFor(timeoutMs = 25_000) { second.events.contains(SessionEvent.Replayed(1)) }
+        second.waitFor { second.events.contains(SessionEvent.Replayed(1)) }
         second.session.saveNow()
         second.waitFor { second.events.contains(SessionEvent.Saved) }
         second.session.close()
@@ -118,8 +118,7 @@ class DocumentSessionDeviceTest {
         Thread.sleep(1000)
         assertArrayEquals(before, pdf.readBytes())
         assertTrue(run.events.none { it == SessionEvent.Saved })
-        run.scheduler.killNow()
-        run.opened?.close()
+        run.kill()
     }
 
     /**
@@ -192,15 +191,12 @@ class DocumentSessionDeviceTest {
         val pdf = TestPdfs.blank(dir)
         val first = Run(pdf, journals).apply { session.start() }
         first.session.addStroke(0, line)
-        first.scheduler.killNow()
-        Thread.sleep(200)
-        first.opened?.close()
+        first.kill()
         changeElsewhere(pdf)
         val theirVersion = pdf.readBytes()
 
         val second = Run(pdf, journals).apply { session.start() }
-        // The killed session never closed, so the new one first waits out its turn (15 s).
-        second.waitFor(timeoutMs = 25_000) { copyMade(second) != null }
+        second.waitFor { copyMade(second) != null }
         val made = copyMade(second)!!
         assertEquals(CopyReason.RESCUED, made.why)
         assertEquals(0, made.notPlaced)

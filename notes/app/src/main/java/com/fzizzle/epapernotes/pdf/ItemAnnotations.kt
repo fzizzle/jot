@@ -33,18 +33,9 @@ import kotlin.math.min
  */
 internal class ItemAnnotations(private val doc: PDFDocument) {
 
-    /**
-     * Each picture's PNG, by its image's object number. Re-encoding a snip takes a while, and
-     * the eraser and lasso read every item on the page each time, so each picture is encoded
-     * once. A picture's image object is never changed, only dropped with its annotation
-     * ([forget]); a pasted or moved picture gets a new image object.
-     *
-     * A picture the app itself puts in ([addImage]) is remembered with the PNG it came as, so
-     * it's never encoded at all while the file is open: pasting or moving a snip used to cost
-     * one encoding each time. It also means a snip keeps the very same bytes from move to
-     * move, which is what lets the journal write its picture only once (see ChangeJournal).
-     */
-    private val pngs = HashMap<Int, ByteArray>()
+    // Keyed by the PDF image object. Keep recently used snips for fast erase and lasso.
+    // Reusing the original PNG also lets the journal deduplicate repeated moves.
+    private val pngs = PngCache(16 * 1024 * 1024)
 
     /** How many pictures had to be encoded from the PDF. For tests. */
     internal var pictureEncodes = 0
@@ -243,7 +234,7 @@ internal class ItemAnnotations(private val doc: PDFDocument) {
     private fun imageObject(dict: PDFObject): PDFObject =
         dict.get("AP").get("N").get("Resources").get("XObject").get(IMAGE_NAME)
 
-    /** The picture back as a PNG, re-encoded by MuPDF from the image its appearance draws (once: see [pngs]). */
+    /** The picture back as a PNG, re-encoded by MuPDF from the image its appearance draws on a cache miss. */
     private fun readImage(id: String, dict: PDFObject): ImageItem? {
         val parts = dict.get(IMAGE_KEY).asString().trim().split(' ')
         if (parts.size != 2 || parts[0] != IMAGE_VERSION) return null
@@ -269,7 +260,12 @@ internal class ItemAnnotations(private val doc: PDFDocument) {
         val loaded = doc.loadImage(image)
         try {
             val pixmap = loaded.toPixmap()
-            return try { pixmap.asPNG().asByteArray() } finally { pixmap.destroy() }
+            try {
+                val png = pixmap.asPNG()
+                return try { png.asByteArray() } finally { png.destroy() }
+            } finally {
+                pixmap.destroy()
+            }
         } finally {
             loaded.destroy()
         }

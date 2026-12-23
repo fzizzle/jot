@@ -36,7 +36,15 @@ class DocumentFind(val query: String, val startPage: Int, val pageCount: Int, va
 
     fun pageOrder(): List<Int> {
         val start = startPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
-        return (start until pageCount) + (0 until start)
+        // The worker may stop after the first page. Avoid boxing an entire book up front.
+        return object : AbstractList<Int>() {
+            override val size = pageCount.coerceAtLeast(0)
+            override fun get(index: Int): Int {
+                if (index !in indices) throw IndexOutOfBoundsException()
+                val tail = size - start
+                return if (index < tail) start + index else index - tail
+            }
+        }
     }
 
     fun addPageHits(page: Int, occurrences: List<List<Box>>): FindHit? {

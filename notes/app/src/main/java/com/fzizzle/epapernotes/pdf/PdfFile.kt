@@ -13,7 +13,6 @@ import com.artifex.mupdf.fitz.PDFPage
 import com.artifex.mupdf.fitz.Pixmap
 import com.artifex.mupdf.fitz.Rect
 import com.artifex.mupdf.fitz.RectI
-import com.artifex.mupdf.fitz.StructuredText
 import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import com.fzizzle.epapernotes.doc.AddItems
 import com.fzizzle.epapernotes.doc.Change
@@ -286,7 +285,9 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
      * that walk took ten times as long as the adding). Read from the PDF the first time a page
      * is edited ([idsFor]), then kept in step by every add and remove here.
      */
-    private val idsByPage = HashMap<Int, HashSet<String>>()
+    private val idsByPage = object : LinkedHashMap<Int, HashSet<String>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, HashSet<String>>) = size > ITEM_PAGES_KEPT
+    }
 
     /**
      * Each page's items as [items] last gave them, in drawing order, for the few pages used
@@ -308,17 +309,12 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
         if (query.isBlank() || maxHits <= 0 || page !in 0 until pageCount) return emptyList()
         val loaded = doc.loadPage(page)
         try {
-            val bounds = loaded.bounds
-            val flags = StructuredText.SEARCH_IGNORE_CASE or StructuredText.SEARCH_IGNORE_DIACRITICS
-            return loaded.search(query, flags).orEmpty().asSequence().map { occurrence ->
-                occurrence.mapNotNull { quad ->
-                    val r = quad.toRect()
-                    if (r.x0.isFinite() && r.y0.isFinite() && r.x1.isFinite() && r.y1.isFinite() &&
-                        r.x1 > r.x0 && r.y1 > r.y0
-                    ) Box(r.x0 - bounds.x0, r.y0 - bounds.y0, r.x1 - bounds.x0, r.y1 - bounds.y0)
-                    else null
-                }
-            }.filter { it.isNotEmpty() }.take(maxHits).toList()
+            val text = loaded.toStructuredText("dehyphenate") ?: return emptyList()
+            try {
+                return TextSearch(loaded.bounds, query, maxHits).find(text)
+            } finally {
+                text.destroy()
+            }
         } finally {
             loaded.destroy()
         }
@@ -330,7 +326,7 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
         try {
             val text = loaded.toStructuredText() ?: return false
             try {
-                return !text.asText().isNullOrBlank()
+                return TextSearch.hasText(text)
             } finally {
                 text.destroy()
             }
@@ -346,7 +342,17 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
     override fun items(page: Int): List<Item> =
         itemsByPage.getOrPut(page) { readItems(page).toCollection(ArrayList()) }.toList()
 
-    override fun hasOwnItems(page: Int): Boolean = idsFor(page).isNotEmpty()
+    // The progress rule scans every page. Stop at the first editable annotation and
+    // leave the ID cache for pages actually being edited.
+    override fun hasOwnItems(page: Int): Boolean {
+        idsByPage[page]?.let { return it.isNotEmpty() }
+        val annots = doc.findPage(page).get("Annots")
+        if (!annots.isArray) return false
+        return (0 until annots.size()).any {
+            val dict = annots.get(it)
+            dict.isDictionary && annotations.isOurs(dict)
+        }
+    }
 
     /** A page's items decoded from the PDF itself, every time. [items] is the one to use; tests compare the two. */
     internal fun readItems(page: Int): List<Item> = annotationDicts(page).mapNotNull { annotations.read(it) }
@@ -570,7 +576,7 @@ class PdfFile private constructor(private val doc: PDFDocument) : PdfPages {
 
     override fun close() = doc.destroy()
 
-    /** The ids of the app's items on [page]: read from the PDF once (without decoding any item), then remembered. */
+    /** The ids of the app's items on [page]: cached for recent pages without decoding their items. */
     private fun idsFor(page: Int): Set<String> = idsByPage.getOrPut(page) {
         annotationDicts(page).mapNotNullTo(HashSet()) { d -> if (annotations.isOurs(d)) annotations.idOf(d) else null }
     }

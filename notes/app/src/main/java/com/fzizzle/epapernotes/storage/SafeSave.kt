@@ -50,7 +50,9 @@ object SafeSave {
      *
      * [beforeSwap] gets the finished, flushed temporary file just before it is moved over
      * [target]: the last moment to note what the new version looks like while the old one is
-     * still in place. If it throws, the swap doesn't happen and the temporary file is removed.
+     * still in place, and to check that the old one is still the one to replace. Nothing slow
+     * comes between it and the move. If it throws, the swap doesn't happen and the temporary
+     * file is removed.
      */
     fun replace(target: File, beforeSwap: (File) -> Unit = {}, write: (File) -> Unit) {
         val temp = tempFileFor(target)
@@ -93,7 +95,8 @@ object SafeSave {
      */
     fun syncFolder(target: File) {
         try {
-            FileChannel.open(target.absoluteFile.parentFile.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            val folder = target.absoluteFile.parentFile ?: return
+            FileChannel.open(folder.toPath(), StandardOpenOption.READ).use { it.force(true) }
         } catch (e: IOException) {
             // Not supported here. Nothing more can be done.
         }

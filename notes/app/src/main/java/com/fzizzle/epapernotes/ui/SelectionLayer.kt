@@ -42,7 +42,10 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
         fun duplicate()
         fun delete()
 
-        /** The pen came down outside the selection: let go of it. */
+        /**
+         * The pen came down outside the selection: let go of it. If it goes on to write, that
+         * stroke comes at its lift ([traced]); a tap brings nothing more.
+         */
         fun cleared()
 
         /** A snip rectangle, in display points of the page (top-left origin), at least [MIN_SNIP_PT] a side. */
@@ -53,8 +56,8 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
 
         /**
          * A stroke traced here because fast-ink is off: one with a side button held, or one
-         * written with no selection, snip or paste (just after letting go of a selection, before
-         * fast-ink is back). `[x, y, rawPressure]` in screen pixels, as Onyx reports them.
+         * written with no selection, snip or paste (the one that lets go of a selection, or one
+         * just after it, before fast-ink is back). `[x, y, rawPressure]` in screen pixels, as Onyx reports them.
          */
         fun traced(button: PenButton, points: List<FloatArray>)
     }
@@ -88,33 +91,45 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
         var end = start
     }
     private class Paste(val at: Pt) : Gesture
-    private class Trace(val button: PenButton) : Gesture {
-        val points = mutableListOf<FloatArray>()
-
-        // The grey line through [points], kept between draws: each draw adds only the points
+    private class Trace(val pen: PenTrace) : Gesture {
+        // The grey line through the points, kept between draws: each draw adds only the points
         // that came since the last one, rather than building the whole line again from its start.
         private val line = Path()
         private var inLine = 0
 
         fun line(): Path {
-            while (inLine < points.size) {
-                val p = points[inLine]
+            while (inLine < pen.points.size) {
+                val p = pen.points[inLine]
                 if (inLine == 0) line.moveTo(p[0], p[1]) else line.lineTo(p[0], p[1])
                 inLine++
             }
             return line
         }
 
-        /** The event's points, batched ones first. A lift often reports no pressure: it keeps the last. */
+        /** The event's points, batched ones first. */
         fun add(event: MotionEvent) {
-            for (i in 0 until event.historySize) points += point(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalPressure(i))
-            val pressure = if (event.pressure > 0f || points.isEmpty()) event.pressure else points.last()[2] / PenPoints.MAX_PRESSURE
-            points += point(event.x, event.y, pressure)
+            for (i in 0 until event.historySize) pen.add(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalPressure(i))
+            pen.addLatest(event.x, event.y, event.pressure)
         }
     }
     private object Swallow : Gesture
 
     private var gesture: Gesture? = null
+
+    /** A button-2 press reported only as hover, while fast-ink is paused for a tool. */
+    private var hoverTrail: Path? = null
+
+    fun hoverEraseTo(x: Float, y: Float) {
+        val path = hoverTrail
+        if (path == null) hoverTrail = Path().apply { moveTo(x, y) } else path.lineTo(x, y)
+        redraw()
+    }
+
+    fun clearHoverTrail() {
+        if (hoverTrail == null) return
+        hoverTrail = null
+        redraw()
+    }
 
     val hasSelection: Boolean get() = items.isNotEmpty()
 
@@ -165,7 +180,7 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
                 }
                 is Trace -> {
                     g.add(event)
-                    redraw()
+                    if (g.pen.isStroke) redraw() // a tap letting go of the selection shows no trace
                 }
                 else -> Unit
             }
@@ -192,23 +207,27 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
         // A side button always does its own thing: button 2 erases, button 1 lassos afresh.
         if (button != PenButton.NONE) {
             if (hasSelection) listener.cleared()
-            return Trace(button).also { it.points += point(at.x, at.y, pressure) }
+            return trace(button, at, pressure)
         }
         if (pasteArmed) return Paste(at)
         if (snipping) return Snip(at)
         // Nothing to work on: the selection was let go and fast-ink is about to come back.
         // This is writing, so it's traced and recorded like any stroke, never thrown away.
-        val b = bounds ?: return Trace(PenButton.NONE).also { it.points += point(at.x, at.y, pressure) }
+        val b = bounds ?: return trace(PenButton.NONE, at, pressure)
         if (pressBar(at.x, at.y, frame)) return Swallow
         val box = SelectionBox(screenBox(b, frame.pdfToScreen))
         val grip = box.gripAt(at.x, at.y, handlePx)
         if (grip == SelectionBox.Grip.NONE) {
-            // The tap that lets go of the selection is just that: it draws no dot.
+            // A tap here only lets go of the selection: it draws no dot. A longer stroke is
+            // the chosen tool's, from this first point (PenTrace tells which it is).
             listener.cleared()
-            return Swallow
+            return trace(PenButton.NONE, at, pressure, letsGo = true)
         }
         return Drag(grip, box, frame, at)
     }
+
+    private fun trace(button: PenButton, at: Pt, pressure: Float, letsGo: Boolean = false) =
+        Trace(PenTrace(button, letsGo).also { it.add(at.x, at.y, pressure) })
 
     private fun finish(g: Gesture?, at: Pt, frame: PageFrame) {
         gesture = null
@@ -229,7 +248,7 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
                 if (box.x1 - box.x0 >= MIN_SNIP_PT && box.y1 - box.y0 >= MIN_SNIP_PT) listener.snipped(box)
             }
             is Paste -> listener.pasteAt(frame.displayToScreen.inverse().map(g.at))
-            is Trace -> listener.traced(g.button, g.points.toList())
+            is Trace -> if (g.pen.isStroke) listener.traced(g.pen.button, g.pen.points.toList())
             Swallow, null -> Unit
         }
         redraw()
@@ -266,6 +285,7 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
     }
 
     fun draw(canvas: Canvas, frame: PageFrame) {
+        hoverTrail?.let { canvas.drawPath(it, grey) }
         val toScreen = frame.pdfToScreen
         val drag = gesture as? Drag
         bounds?.let { b ->
@@ -279,7 +299,7 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
         }
         when (val g = gesture) {
             is Snip -> canvas.drawRect(min(g.start.x, g.end.x), min(g.start.y, g.end.y), max(g.start.x, g.end.x), max(g.start.y, g.end.y), dashed)
-            is Trace -> if (g.points.size > 1) canvas.drawPath(g.line(), grey)
+            is Trace -> if (g.pen.isStroke && g.pen.points.size > 1) canvas.drawPath(g.line(), grey)
             else -> Unit
         }
     }
@@ -365,9 +385,6 @@ class SelectionLayer(private val handlePx: Float, private val listener: Listener
     companion object {
         /** A snip smaller than this on a side (display points) is a slip, not a snip. */
         const val MIN_SNIP_PT = 10f
-
-        /** Android's pressure (0..1) as the raw reading Onyx reports, so both make the same stroke. */
-        private fun point(x: Float, y: Float, pressure: Float) = floatArrayOf(x, y, pressure * PenPoints.MAX_PRESSURE)
 
         private fun union(items: List<Item>): Box? {
             if (items.isEmpty()) return null
